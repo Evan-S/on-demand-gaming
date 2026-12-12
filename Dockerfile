@@ -1,0 +1,54 @@
+FROM ubuntu:jammy
+
+RUN apt-get update && \
+    apt-get install -y software-properties-common \
+                       curl \
+                       wget \
+                       unzip \
+                       git \
+                       python3-pip
+RUN curl -fsSL https://download.docker.com/linux/ubuntu/gpg | apt-key add -
+RUN add-apt-repository    "deb [arch=amd64] https://download.docker.com/linux/ubuntu \
+                           $(lsb_release -cs)  stable"
+
+#!---------------------------- BEGIN NODEJS INSTALLATION ---------------------------------#
+RUN mkdir -p /opt/nodejs
+WORKDIR /opt/nodejs
+RUN wget https://nodejs.org/dist/v24.16.0/node-v24.16.0-linux-x64.tar.gz
+RUN echo "2faf6a387e9b62b888e21c54f01249fb27537ffecf1842f29f4c919d0a59a0ff  node-v24.16.0-linux-x64.tar.gz" >> NODE_SHA_SUM
+RUN sha256sum -c NODE_SHA_SUM
+
+RUN tar --strip-components 1 -xvzf node-v* -C /opt/nodejs
+
+RUN ln -s /opt/nodejs/bin/node /usr/local/bin/node
+RUN ln -s /opt/nodejs/bin/npm /usr/local/bin/npm
+#!---------------------------- END NODEJS INSTALLATION ---------------------------------#
+
+#!---------------------------- BEGIN PULUMUI INSTALLATION ---------------------------------#
+RUN mkdir -p /root/.pulumi/bin/
+
+WORKDIR  /root/.pulumi/
+
+ENV PULUMI_PACKAGE pulumi-v3.280.0-linux-x64.tar.gz
+ENV PULUMI_DOWNLOAD https://get.pulumi.com/releases/sdk
+
+RUN wget $PULUMI_DOWNLOAD/$PULUMI_PACKAGE
+RUN echo "f964ca7f939b6a991ed69708f8635b873bcebdef5b0e4d01f7fcf50a87d89642  pulumi-v3.280.0-linux-x64.tar.gz" >> INSTALL_PULUMI_SHA
+RUN sha256sum -c INSTALL_PULUMI_SHA
+
+RUN tar xzvf $PULUMI_PACKAGE --strip-components=1 -C /root/.pulumi/bin/
+RUN rm $PULUMI_PACKAGE
+
+ENV PATH="/root/.pulumi/bin:${PATH}"
+
+#!---------------------------- END PULUMUI INSTALLATION ---------------------------------#
+
+RUN mkdir -p /root/config
+
+# Setup all needed credentials
+COPY credentials/pulumi_credentials.json /root/.pulumi/credentials.json
+COPY credentials/vultr_api_key /root/vultr_api_key
+
+COPY entrypoint.sh /entrypoint.sh
+ENTRYPOINT ["/entrypoint.sh"]
+CMD tail -f /dev/null 

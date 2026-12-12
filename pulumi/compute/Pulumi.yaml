@@ -1,0 +1,6 @@
+name: barotrauma-vultr
+description: Barotrauma dedicated server on a Vultr VX1 instance
+runtime:
+  name: nodejs
+  options:
+    typescript: true

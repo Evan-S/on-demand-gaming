@@ -1,0 +1,5 @@
+node_modules/
+bin/
+.idea
+credentials/pulumi_credentials.json
+credentials/vulture_api_key

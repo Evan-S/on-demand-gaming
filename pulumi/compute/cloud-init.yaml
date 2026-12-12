@@ -1,0 +1,93 @@
+#cloud-config
+package_update: true
+package_upgrade: true
+packages:
+  - lib32gcc-s1
+  - libicu74
+  - curl
+  - ca-certificates
+  - tar
+
+users:
+  - default
+  - name: baro
+    system: false
+    shell: /bin/bash
+    lock_passwd: true
+
+write_files:
+  - path: /etc/barotrauma/server.env
+    owner: root:root
+    permissions: "0640"
+    content: |
+      BARO_NAME="{{SERVER_NAME}}"
+      BARO_PASSWORD="{{SERVER_PASSWORD}}"
+      BARO_MAXPLAYERS={{MAX_PLAYERS}}
+      BARO_PUBLIC={{PUBLIC_SERVER}}
+      BARO_PORT={{GAME_PORT}}
+      BARO_QUERYPORT={{QUERY_PORT}}
+
+  - path: /usr/local/bin/barotrauma-update
+    owner: root:root
+    permissions: "0755"
+    content: |
+      #!/bin/bash
+      # Installs/updates the dedicated server (Steam app 1026340, anonymous login).
+      set -euo pipefail
+      /home/baro/steamcmd/steamcmd.sh \
+        +force_install_dir /home/baro/server \
+        +login anonymous \
+        +app_update 1026340 "$@" \
+        +quit
+      # Steamworks needs steamclient.so where the server can find it.
+      mkdir -p /home/baro/.steam/sdk64
+      ln -sf /home/baro/steamcmd/linux64/steamclient.so /home/baro/.steam/sdk64/steamclient.so
+
+  - path: /usr/local/bin/barotrauma-start
+    owner: root:root
+    permissions: "0755"
+    content: |
+      #!/bin/bash
+      set -euo pipefail
+      cd /home/baro/server
+      args=(-name "$BARO_NAME" -port "$BARO_PORT" -queryport "$BARO_QUERYPORT" -maxplayers "$BARO_MAXPLAYERS")
+      if [[ "$BARO_PUBLIC" == "true" ]]; then args+=(-public true); else args+=(-public false); fi
+      if [[ -n "$BARO_PASSWORD" ]]; then args+=(-password "$BARO_PASSWORD"); else args+=(-nopassword); fi
+      exec ./DedicatedServer "${args[@]}"
+
+  - path: /etc/systemd/system/barotrauma.service
+    owner: root:root
+    permissions: "0644"
+    content: |
+      [Unit]
+      Description=Barotrauma Dedicated Server
+      Wants=network-online.target
+      After=network-online.target
+
+      [Service]
+      Type=simple
+      User=baro
+      Group=baro
+      EnvironmentFile=/etc/barotrauma/server.env
+      # Pull the latest server build on every start (no-op if current).
+      ExecStartPre=/usr/local/bin/barotrauma-update
+      ExecStart=/usr/local/bin/barotrauma-start
+      Restart=on-failure
+      RestartSec=10
+      TimeoutStartSec=0
+      LimitNOFILE=65535
+
+      [Install]
+      WantedBy=multi-user.target
+
+runcmd:
+  - chgrp baro /etc/barotrauma/server.env
+  # Vultr's Ubuntu image ships with ufw on (SSH only).
+  - ufw allow {{GAME_PORT}}:{{QUERY_PORT}}/udp
+  - mkdir -p /home/baro/steamcmd /home/baro/server
+  - curl -fsSL https://steamcdn-a.akamaihd.net/client/installer/steamcmd_linux.tar.gz | tar -xz -C /home/baro/steamcmd
+  - chown -R baro:baro /home/baro
+  - sudo -u baro /home/baro/steamcmd/steamcmd.sh +quit || true
+  - sudo -u baro /usr/local/bin/barotrauma-update validate
+  - systemctl daemon-reload
+  - systemctl enable --now barotrauma.service
