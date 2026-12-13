@@ -56,6 +56,15 @@ describe("Graceful shutdown setup", () => {
     assert.match(stop, /umount \/home\/baro/);
     assert.match(stop, /umount \/srv\/game-data/);
   });
+
+  it("lets Kenshi save before systemd clears leftover Wine helpers", async () => {
+    const { files } = await deploy("kenshi");
+    const unit = files["/etc/systemd/system/kenshi.service"];
+    assert.match(unit, /^ExecStop=\/usr\/local\/bin\/kenshi-stop$/m);
+    assert.match(unit, /^TimeoutStopSec=90$/m);
+    assert.match(unit, /^KillMode=mixed$/m);
+    assert.match(files["/usr/local/bin/kenshi-stop"], /stop\.request[\s\S]+tail --pid="\$MAINPID"/);
+  });
 });
 
 describe("Game settings", () => {

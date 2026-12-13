@@ -123,6 +123,9 @@ write_files:
       ExecStartPre=/usr/local/bin/kenshi-rules
       ExecStart=/usr/local/bin/kenshi-start
       ExecStop=/usr/local/bin/kenshi-stop
+      # ExecStop waits for the world server to exit. Then kill any remaining
+      # Wine helpers immediately, since winedevice.exe can ignore SIGTERM.
+      KillMode=mixed
       Restart=on-failure
       RestartSec=15
       TimeoutStartSec=20min
