@@ -1,0 +1,158 @@
+packages:
+  - lib32gcc-s1
+  - libicu74
+  - curl
+  - ca-certificates
+  - tar
+  - python3
+
+write_files:
+  - path: /etc/barotrauma/server.env
+    owner: root:root
+    permissions: "0640"
+    content: |
+      BARO_NAME="{{SERVER_NAME}}"
+      BARO_PASSWORD="{{SERVER_PASSWORD}}"
+      BARO_MAXPLAYERS={{MAX_PLAYERS}}
+      BARO_PUBLIC={{PUBLIC_SERVER}}
+      BARO_PORT={{GAME_PORT}}
+      BARO_QUERYPORT={{QUERY_PORT}}
+      BARO_ADMIN_STEAM_IDS="{{ADMIN_STEAM_IDS}}"
+
+  - path: /usr/local/sbin/game-profile-migrate
+    owner: root:root
+    permissions: "0755"
+    content: |
+      #!/bin/bash
+      set -euo pipefail
+      storage=/srv/game-data
+      games="$storage/games"
+
+      # The previous bootstrap mounted the entire volume as /home/baro.
+      # Move that home into the default profile, even if another profile is selected.
+      if [[ ! -d "$games/.layout-v1" ]]; then
+        install -d -m 0700 -o baro -g baro "$games/barotrauma/default"
+        shopt -s dotglob nullglob
+        for entry in "$storage"/*; do
+          case "${entry##*/}" in
+            games|lost+found) continue ;;
+          esac
+          destination="$games/barotrauma/default/${entry##*/}"
+          if [[ -e "$destination" || -L "$destination" ]]; then
+            echo "Cannot migrate $entry because $destination already exists." >&2
+            exit 1
+          fi
+          mv -T -- "$entry" "$destination"
+        done
+        mkdir "$games/.layout-v1"
+      fi
+
+  - path: /usr/local/bin/barotrauma-update
+    owner: root:root
+    permissions: "0755"
+    content: |
+      #!/bin/bash
+      # Installs/updates the dedicated server (Steam app 1026340, anonymous login).
+      set -euo pipefail
+      if [[ ! -x /home/baro/steamcmd/steamcmd.sh ]]; then
+        steamcmd=$(mktemp -d /home/baro/.steamcmd.XXXXXXXX)
+        trap 'rm -rf "$steamcmd"' EXIT
+        curl -fsSL https://steamcdn-a.akamaihd.net/client/installer/steamcmd_linux.tar.gz |
+          tar -xz -C "$steamcmd"
+        mv -T "$steamcmd" /home/baro/steamcmd
+      fi
+      mkdir -p /home/baro/server
+      /home/baro/steamcmd/steamcmd.sh \
+        +force_install_dir /home/baro/server \
+        +login anonymous \
+        +app_update 1026340 "$@" \
+        +quit
+      # Steamworks needs steamclient.so where the server can find it.
+      mkdir -p /home/baro/.steam/sdk64
+      ln -sf /home/baro/steamcmd/linux64/steamclient.so /home/baro/.steam/sdk64/steamclient.so
+
+  - path: /usr/local/bin/barotrauma-admins
+    owner: root:root
+    permissions: "0755"
+    content: |
+      #!/usr/bin/python3
+      import os
+      from pathlib import Path
+      import xml.etree.ElementTree as ET
+
+      # Barotrauma also writes SteamIDs in STEAM_1:X:Y format.
+      def steam_id(account):
+          if account.startswith(("STEAM_1:", "STEAM_0:")):
+              _, parity, number = account.split(":")
+              return str(76561197960265728 + 2 * int(number) + int(parity))
+          return account
+
+      permissions = Path("Data/clientpermissions.xml")
+      managed = Path("Data/pulumi-admins.txt")
+      requested = set(os.environ["BARO_ADMIN_STEAM_IDS"].split())
+      previous = set(managed.read_text().split()) if managed.exists() else set()
+      if not requested and not previous:
+          raise SystemExit
+
+      root = ET.parse(permissions).getroot() if permissions.exists() else ET.Element("ClientPermissions")
+      names = {}
+      for client in list(root):
+          account = steam_id(client.get("accountid") or client.get("steamid", ""))
+          if account in requested:
+              names[account] = client.get("name") or account
+              root.remove(client)
+          elif account in previous and client.get("preset") == "Admin":
+              root.remove(client)
+
+      for account in sorted(requested):
+          ET.SubElement(root, "Client", name=names.get(account, account), accountid=account, preset="Admin")
+
+      temp = permissions.with_suffix(".tmp")
+      ET.ElementTree(root).write(temp, encoding="utf-8", xml_declaration=True)
+      temp.replace(permissions)
+      managed.write_text(" ".join(sorted(requested)))
+
+  - path: /usr/local/bin/barotrauma-start
+    owner: root:root
+    permissions: "0755"
+    content: |
+      #!/bin/bash
+      set -euo pipefail
+      cd /home/baro/server
+      /usr/local/bin/barotrauma-admins
+      args=(-name "$BARO_NAME" -port "$BARO_PORT" -queryport "$BARO_QUERYPORT" -maxplayers "$BARO_MAXPLAYERS")
+      if [[ "$BARO_PUBLIC" == "true" ]]; then args+=(-public true); else args+=(-public false); fi
+      if [[ -n "$BARO_PASSWORD" ]]; then args+=(-password "$BARO_PASSWORD"); else args+=(-nopassword); fi
+      exec ./DedicatedServer "${args[@]}"
+
+  - path: /etc/systemd/system/barotrauma.service
+    owner: root:root
+    permissions: "0644"
+    content: |
+      [Unit]
+      Description=Barotrauma Dedicated Server
+      Wants=network-online.target
+      After=network-online.target srv-game\x2ddata.mount home-baro.mount
+      StartLimitIntervalSec=0
+
+      [Service]
+      Type=simple
+      User=baro
+      Group=baro
+      EnvironmentFile=/etc/barotrauma/server.env
+      ExecStartPre=+/usr/local/sbin/game-data-mount
+      # Pull the latest server build on every start (no-op if current).
+      ExecStartPre=/usr/local/bin/barotrauma-update
+      ExecStart=/usr/local/bin/barotrauma-start
+      Restart=on-failure
+      RestartSec=10
+      TimeoutStartSec=0
+      LimitNOFILE=65535
+
+      [Install]
+      WantedBy=multi-user.target
+
+runcmd:
+  - chgrp baro /etc/barotrauma/server.env
+  - systemctl daemon-reload
+  - systemctl enable --now --no-block barotrauma.service

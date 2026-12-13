@@ -1,0 +1,3 @@
+runcmd:
+  - /usr/local/sbin/game-data-mount
+  - echo "Kenshi placeholder. No game server is installed."

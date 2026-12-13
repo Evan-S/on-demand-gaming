@@ -1,15 +1,18 @@
 {
-  "name": "barotrauma-vultr",
+  "name": "gaming-vultr",
   "private": true,
   "main": "index.ts",
   "scripts": {
+    "test": "tsc && node compute.test.js",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@ediri/vultr": "^2.27.1",
-    "@pulumi/pulumi": "^3.140.0"
+    "@pulumi/pulumi": "^3.140.0",
+    "js-yaml": "^4.3.3"
   },
   "devDependencies": {
+    "@types/js-yaml": "^4.0.9",
     "@types/node": "^22.0.0",
     "typescript": "^5.6.0"
   }

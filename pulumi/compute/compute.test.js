@@ -1,0 +1,120 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const { execFileSync } = require("node:child_process");
+const yaml = require("js-yaml");
+const pulumi = require("@pulumi/pulumi");
+
+async function launch(game, settings) {
+  const resources = [];
+  await pulumi.runtime.setMocks({
+    call: () => ({ id: "1", locations: ["sea"], monthlyCost: 1 }),
+    newResource: ({ name, type, inputs }) => {
+      if (type === "pulumi:pulumi:StackReference") {
+        return { id: name, state: { outputs: {
+          region: "sea", storageId: "volume", storageMountId: "mount-1", sshKeyId: "key",
+        } } };
+      }
+      resources.push({ type, inputs });
+      return { id: name, state: { ...inputs, mainIp: "192.0.2.1", v6MainIp: "2001:db8::1" } };
+    },
+  }, "gaming-vultr", "test");
+  pulumi.runtime.setAllConfig({
+    "gaming-vultr:baseStack": "test/base/test",
+    "gaming-vultr:adminCidrs": '["192.0.2.0/24"]',
+    "gaming-vultr:game": "ignored",
+    "gaming-vultr:maxPlayers": "2",
+    "barotrauma:saveProfile": "campaign",
+    "kenshi:saveProfile": "sandbox",
+    ...settings,
+  });
+  delete require.cache[require.resolve("./bin/index")];
+  const previous = process.env.GAME;
+  process.env.GAME = game;
+  let outputs;
+  try {
+    outputs = await pulumi.runtime.runInPulumiStack(async () => require("./bin/index"));
+  } finally {
+    if (previous === undefined) delete process.env.GAME;
+    else process.env.GAME = previous;
+    await pulumi.runtime.disconnect();
+  }
+  const instances = resources.filter(r => r.type.endsWith(":Instance"));
+  assert.equal(instances.length, 1);
+  const instance = instances[0].inputs;
+  const rules = resources.filter(r => r.type.endsWith(":FirewallRule")).map(r => r.inputs);
+  assert.ok(rules.every(rule => rule.firewallGroupId === instance.firewallGroupId));
+  const ssh = rules.find(rule => rule.port === "22");
+  assert.equal(ssh.subnet, "192.0.2.0");
+  assert.equal(ssh.subnetSize, 24);
+
+  const data = instance.userData.value ?? instance.userData;
+  assert.ok(data.startsWith("#cloud-config\n"));
+  assert.doesNotMatch(data, /{{[A-Z_]+}}/);
+  const config = yaml.load(data);
+  const scripts = Object.fromEntries(config.write_files.map(file => [file.path, file.content]));
+  for (const script of Object.values(scripts)) {
+    if (script.startsWith("#!/bin/bash")) execFileSync("bash", ["-n", "-c", script], { stdio: "inherit" });
+  }
+  const mount = scripts["/usr/local/sbin/game-data-mount"];
+  assert.ok(mount.includes("virtio-mount-1"));
+  assert.ok(mount.includes(game === "kenshi" ? "profile=sandbox" : "profile=campaign"));
+  assert.ok(mount.includes(`/games/${instance.tags[0]}/$profile`));
+  return { instance, outputs, rules, data, scripts, config };
+}
+
+test("Barotrauma uses namespaced settings and opens only its configured UDP ports", async () => {
+  const { instance, outputs, rules, scripts, config } = await launch("barotrauma", {
+    "barotrauma:gamePort": "28000",
+    "barotrauma:maxPlayers": "12",
+    "barotrauma:serverName": "Dive",
+    "barotrauma:publicServer": "false",
+    "barotrauma:queryPort": "28010",
+    "barotrauma:serverPassword": "test: #password",
+    "barotrauma:adminSteamIds": '["76561197960265729"]',
+  });
+  assert.equal(instance.tags[0], "barotrauma");
+  assert.equal(typeof instance.userData.value, "string"); // Pulumi secret wrapper
+  assert.equal(outputs.connect, "192.0.2.1:28000");
+  assert.equal(rules.length, 5);
+  for (const port of ["28000", "28010"]) {
+    const allowed = rules.filter(r => r.protocol === "udp" && r.port === port);
+    assert.deepEqual(allowed.map(r => r.ipType).sort(), ["v4", "v6"]);
+    assert.ok(config.runcmd.includes(`ufw allow ${port}/udp`));
+  }
+  const env = scripts["/etc/barotrauma/server.env"];
+  assert.ok(env.includes('BARO_NAME="Dive"'));
+  assert.ok(env.includes("BARO_MAXPLAYERS=12"));
+  assert.ok(env.includes("BARO_PUBLIC=false"));
+  assert.ok(env.includes('BARO_PASSWORD="test: #password"'));
+  assert.ok(env.includes("BARO_PORT=28000"));
+  assert.ok(env.includes("BARO_QUERYPORT=28010"));
+  assert.ok(env.includes('BARO_ADMIN_STEAM_IDS="76561197960265729"'));
+  assert.ok(scripts["/usr/local/sbin/game-profile-migrate"]);
+  assert.ok(scripts["/etc/systemd/system/barotrauma.service"]);
+});
+
+test("Kenshi ignores Barotrauma settings and exposes only SSH", async () => {
+  const { instance, outputs, rules, data } = await launch("kenshi", {
+    "barotrauma:gamePort": "-1",
+  });
+  assert.equal(instance.tags[0], "kenshi");
+  assert.equal(outputs.connect, null);
+  assert.equal(rules.length, 1);
+  assert.match(data, /Kenshi placeholder/);
+  assert.doesNotMatch(data, /barotrauma|steamcmd|ufw allow|BARO_/i);
+});
+
+test("a launch requires a supported game even with a saved game setting", () => {
+  const { selectGame } = require("./bin/games");
+  pulumi.runtime.setAllConfig({ "gaming-vultr:game": "barotrauma" });
+  assert.throws(() => selectGame(undefined), /GAME=barotrauma/);
+  assert.throws(() => selectGame("unknown"), /Unsupported game/);
+});
+
+test("invalid Barotrauma ports and Steam IDs are rejected", () => {
+  const { selectGame } = require("./bin/games");
+  pulumi.runtime.setAllConfig({ "barotrauma:gamePort": "65536" });
+  assert.throws(() => selectGame("barotrauma"), /valid ports/);
+  pulumi.runtime.setAllConfig({ "barotrauma:adminSteamIds": "[76561197960265729]" });
+  assert.throws(() => selectGame("barotrauma"), /quoted SteamID64/);
+});
