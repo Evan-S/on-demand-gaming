@@ -1,8 +1,10 @@
 # On Demand Gaming
 
-Deploy dedicated game servers on demand with Pulumi. The [Discord bot and setup guide](go/README.md) live in `go/`.
+Deploy dedicated game servers on demand with Pulumi.
 
-Set up the Pulumi stacks locally before deploying the bot to a server.
+Setting up and testing the Pulumi stacks locally before deploying is recommended. You can optionally perform setup in a container shell on a remote, though.
+
+The [Discord bot and setup guide](go/README.md) live in the `go` directory.
 
 ## Local
 ### Setup and Credentials
