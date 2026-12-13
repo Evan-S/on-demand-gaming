@@ -93,15 +93,46 @@ test("Barotrauma uses namespaced settings and opens only its configured UDP port
   assert.ok(scripts["/etc/systemd/system/barotrauma.service"]);
 });
 
-test("Kenshi ignores Barotrauma settings and exposes only SSH", async () => {
-  const { instance, outputs, rules, data } = await launch("kenshi", {
+test("Kenshi launches Shared Wastelands with its own profile, passwords and UDP port", async () => {
+  const { instance, outputs, rules, data, scripts, config } = await launch("kenshi", {
     "barotrauma:gamePort": "-1",
+    "kenshi:gamePort": "28020",
+    "kenshi:maxPlayers": "12",
+    "kenshi:serverPassword": "join: #test",
+    "kenshi:ownerPassword": "owner-only",
   });
   assert.equal(instance.tags[0], "kenshi");
-  assert.equal(outputs.connect, null);
-  assert.equal(rules.length, 1);
-  assert.match(data, /Kenshi placeholder/);
-  assert.doesNotMatch(data, /barotrauma|steamcmd|ufw allow|BARO_/i);
+  assert.equal(typeof instance.userData.value, "string");
+  assert.equal(outputs.connect, "192.0.2.1:28020");
+  assert.equal(rules.length, 3);
+  const allowed = rules.filter(r => r.protocol === "udp" && r.port === "28020");
+  assert.deepEqual(allowed.map(r => r.ipType).sort(), ["v4", "v6"]);
+  assert.ok(config.runcmd.includes("ufw allow 28020/udp"));
+  assert.ok(config.runcmd.includes("systemctl enable --now --no-block kenshi.service"));
+  assert.ok(config.packages.includes("wine64"));
+  assert.deepEqual(JSON.parse(scripts["/etc/kenshi/passwords.json"]), {
+    world: "join: #test", owner: "owner-only",
+  });
+  assert.match(scripts["/usr/local/bin/kenshi-start"], /--port 28020 --max-connected 12 --keep-running --no-router/);
+  assert.match(scripts["/usr/local/bin/kenshi-stop"], /stop\.request/);
+  const service = scripts["/etc/systemd/system/kenshi.service"];
+  assert.match(service, /game-data-mount[\s\S]*kenshi-build[\s\S]*kenshi-rules[\s\S]*kenshi-start/);
+  assert.doesNotMatch(data, /barotrauma|steamcmd|BARO_|placeholder/i);
+});
+
+test("Kenshi defaults match Join by Address and allow profile-local password generation", async () => {
+  const { outputs, scripts } = await launch("kenshi", {});
+  assert.equal(outputs.connect, "192.0.2.1:7777");
+  assert.deepEqual(JSON.parse(scripts["/etc/kenshi/passwords.json"]), { world: null, owner: null });
+  assert.match(scripts["/usr/local/bin/kenshi-start"], /--max-connected 8/);
+});
+
+test("invalid Kenshi ports and player counts are rejected", () => {
+  const { selectGame } = require("./bin/games");
+  pulumi.runtime.setAllConfig({ "kenshi:gamePort": "65536" });
+  assert.throws(() => selectGame("kenshi"), /kenshi:gamePort/);
+  pulumi.runtime.setAllConfig({ "kenshi:maxPlayers": "257" });
+  assert.throws(() => selectGame("kenshi"), /kenshi:maxPlayers/);
 });
 
 test("a launch requires a supported game even with a saved game setting", () => {

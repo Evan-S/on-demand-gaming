@@ -1,7 +1,7 @@
 import * as pulumi from "@pulumi/pulumi";
-import type { Game } from "..";
+import type { GameDefinition } from "..";
 
-export function barotrauma(cfg: pulumi.Config): Game {
+export function barotrauma(cfg: pulumi.Config): GameDefinition {
   const gamePort = cfg.getNumber("gamePort") ?? 27015;
   const queryPort = cfg.getNumber("queryPort") ?? 27016;
   if (!Number.isInteger(gamePort) || !Number.isInteger(queryPort) ||

@@ -15,7 +15,8 @@ function readConfig(directory: string): CloudConfig {
   return yaml.load(fs.readFileSync(path.join(directory, "cloud-init.yaml"), "utf8")) as CloudConfig;
 }
 
-export function cloudInit(game: Game, storageMountId: pulumi.Output<string>, saveProfile: string) {
+export function cloudInit(game: Game, storageMountId: pulumi.Output<string>) {
+  const { saveProfile } = game;
   if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(saveProfile)) {
     throw new Error("saveProfile must be 1–63 lowercase letters, digits, or hyphens and start with a letter or digit.");
   }

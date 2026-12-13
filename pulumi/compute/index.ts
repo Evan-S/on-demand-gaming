@@ -49,7 +49,7 @@ const instanceRegion = pulumi.all([region, planInfo.locations]).apply(([location
 // ---------------------------------------------------------------------------
 // Instance
 // ---------------------------------------------------------------------------
-const userData = cloudInit(game, storageMountId, game.saveProfile);
+const userData = cloudInit(game, storageMountId);
 const firewall = createFirewall(stackName, adminCidrs, game);
 
 const instance = new vultr.Instance(

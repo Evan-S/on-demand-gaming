@@ -1,3 +1,139 @@
+packages:
+  - ca-certificates
+  - curl
+  - g++-mingw-w64-x86-64-posix
+  - python3
+  - wine64
+
+write_files:
+  - path: /etc/kenshi/passwords.json
+    permissions: "0640"
+    content: |
+      {{PASSWORDS}}
+
+  - path: /usr/local/bin/kenshi-build
+    permissions: "0755"
+    content: |
+      #!/bin/bash
+      set -euo pipefail
+      [[ -x "$SERVER" ]] && exit 0
+      mkdir -p "$HOME/server"
+      build=$(mktemp -d "$HOME/server/build.XXXXXXXX")
+      trap 'rm -rf "$build"' EXIT
+      cd "$build"
+
+      # Shared Wastelands 0.4.6, protocol 187. Bump the cached executable name on changes.
+      revision=4a61fbe046e45a9f043da51c5b82e91618626a5a
+      curl -fsSL --retry 3 "https://codeload.github.com/Melaus123/Shared-Wastelands/tar.gz/$revision" -o source.tar.gz
+      echo "aa56da7c1affd05fd73656b11ef3c883010509611fe08a0fdacdf51f22c12358  source.tar.gz" | sha256sum -c -
+      tar -xzf source.tar.gz --strip-components=1
+      cd src
+      # MinGW lacks natupnp.h. Vultr uses --no-router and needs no home router mapping.
+      cat > no-router.cpp <<'CPP'
+      #include "coop-plugin/upnp.h"
+      namespace coop {
+      void UpnpServeStart(unsigned short, UpnpNoteFn) {}
+      void UpnpQuitBegin() {}
+      bool UpnpQuitWait() { return true; }
+      int UpnpNotClosedNote() { return 0; }
+      std::string UpnpReportToken() { return ""; }
+      }
+      CPP
+      # In 0.4.6 AccessRefresh falls off the end after successfully loading access.txt.
+      sed -i '/^bool AccessRefresh()/,/^}/s/^}/    return true;\n}/' coop-store/store_main.cpp
+
+      enet=coop-plugin/third_party/enet
+      x86_64-w64-mingw32-gcc-posix -O2 -I"$enet/include" -c \
+        "$enet"/{callbacks,compress,host,list,packet,peer,protocol,win32}.c
+      x86_64-w64-mingw32-g++-posix -std=gnu++14 -O1 -Werror=return-type -Wa,-mbig-obj \
+        -static -s -municode -I"$enet/include" coop-store/store_main.cpp \
+        common/{clockmath,storemeta,fileprobe,cfgtext}.cpp coop-plugin/u8file.cpp \
+        no-router.cpp *.o -o SharedWastelandsServer.exe -lws2_32 -lwinmm -lshell32 -ladvapi32 -luser32
+      mv SharedWastelandsServer.exe "$SERVER"
+
+  - path: /usr/local/bin/kenshi-rules
+    permissions: "0755"
+    content: |
+      #!/usr/bin/python3
+      import json
+      from pathlib import Path
+      import secrets
+
+      rules = Path.home() / 'worlds/wasteland/rules.txt'
+      rules.parent.mkdir(parents=True, exist_ok=True)
+      current = rules.read_text(encoding='utf-8-sig') if rules.exists() else ''
+      lines = current.splitlines()
+      passwords = json.loads(Path('/etc/kenshi/passwords.json').read_text())
+      # Preserve the mod's other rules and the profile's passwords across launches.
+      for role, configured in passwords.items():
+          key = role + ' password'
+          found = []
+          for i, line in enumerate(lines):
+              name, sep, value = line.partition('=')
+              if sep and ' '.join(name.lower().split()) == key:
+                  found.append(i)
+          if configured is None and found and lines[found[-1]].partition('=')[2].strip():
+              continue
+          replacement = key + ' = ' + (configured or secrets.token_hex(12))
+          if found:
+              for i in found:
+                  lines[i] = replacement
+          else:
+              lines.append(replacement)
+      updated = '\n'.join(lines) + '\n'
+      if updated != current:
+          temp = rules.with_suffix('.tmp')
+          temp.write_text(updated, encoding='utf-8')
+          temp.replace(rules)
+
+  - path: /usr/local/bin/kenshi-start
+    permissions: "0755"
+    content: |
+      #!/bin/bash
+      set -euo pipefail
+      cd "$HOME"
+      exec /usr/lib/wine/wine64 "$SERVER" --root 'Z:\home\kenshi\worlds' \
+        --world Wasteland --port {{GAME_PORT}} --max-connected {{MAX_PLAYERS}} --keep-running --no-router
+
+  - path: /usr/local/bin/kenshi-stop
+    permissions: "0755"
+    content: |
+      #!/bin/bash
+      set -euo pipefail
+      # Wait for the world server to save before systemd tears down Wine.
+      [[ -n "${MAINPID:-}" ]] || exit 0
+      touch "$HOME/worlds/wasteland/stop.request"
+      tail --pid="$MAINPID" -f /dev/null
+
+  - path: /etc/systemd/system/kenshi.service
+    permissions: "0644"
+    content: |
+      [Unit]
+      Description=Kenshi Shared Wastelands world server
+      Wants=network-online.target
+      After=network-online.target srv-game\x2ddata.mount home-kenshi.mount
+
+      [Service]
+      Type=exec
+      User=kenshi
+      Group=kenshi
+      UMask=0077
+      Environment=SERVER=/home/kenshi/server/SharedWastelandsServer-0.4.6-1.exe
+      Environment=WINEDEBUG=-all WINEDLLOVERRIDES=mscoree,mshtml=
+      ExecStartPre=+/usr/local/sbin/game-data-mount
+      ExecStartPre=/usr/local/bin/kenshi-build
+      ExecStartPre=/usr/local/bin/kenshi-rules
+      ExecStart=/usr/local/bin/kenshi-start
+      ExecStop=/usr/local/bin/kenshi-stop
+      Restart=on-failure
+      RestartSec=15
+      TimeoutStartSec=20min
+      TimeoutStopSec=90
+
+      [Install]
+      WantedBy=multi-user.target
+
 runcmd:
-  - /usr/local/sbin/game-data-mount
-  - echo "Kenshi placeholder. No game server is installed."
+  - chgrp kenshi /etc/kenshi/passwords.json
+  - systemctl daemon-reload
+  - systemctl enable --now --no-block kenshi.service
