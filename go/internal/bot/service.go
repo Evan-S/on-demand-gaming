@@ -15,7 +15,10 @@ import (
 )
 
 type request struct {
-	Expected                       string
+	// Expected is the instance key a shutdown confirmation was given for.
+	Expected string
+	// Force destroys even when the stack has no outputs.
+	Force                          bool
 	ID, Command, Game, User, Guild string
 }
 
@@ -52,32 +55,33 @@ func (s *service) configFailure(r request, link string, failure *pulumi.ConfigEr
 	return card(red, title, "The server could not start. Please contact a bot admin.", "")
 }
 
-func (s *service) execute(ctx context.Context, r request, progress func(*discordgo.MessageEmbed)) *discordgo.MessageEmbed {
+// execute runs a command and returns its final message, with any buttons it needs.
+func (s *service) execute(ctx context.Context, r request, progress func(*discordgo.MessageEmbed)) (*discordgo.MessageEmbed, []discordgo.MessageComponent) {
 	if !s.mu.TryLock() {
 		if r.Command == "status" {
 			if active := s.activity.Load(); active != nil {
-				return active
+				return active, nil
 			}
 		}
-		return card(amber, "⏳  Server busy", "Another request is in progress. Try again shortly.", "")
+		return card(amber, "⏳  Server busy", "Another request is in progress. Try again shortly.", ""), nil
 	}
 	defer s.mu.Unlock()
 	out, err := s.stack.Outputs(ctx)
 	if err != nil {
 		log.Printf("Read compute stack: %v", err)
 		s.live.unknown(editPanel)
-		return card(red, "⚠  Server status unavailable", "Check the server stack.", s.stack.URL())
+		return card(red, "⚠  Server status unavailable", "Check the server stack.", s.stack.URL()), nil
 	}
 	if r.Command == "status" {
-		return s.status(r, out)
+		return s.status(r, out), nil
 	}
 	if r.Expected != "" && (!out.Running() || r.Expected != instanceKey(s.cfg.Stack, out)) {
 		s.live.current(s.cfg.Stack, out, editPanel)
-		return card(amber, "Server changed", "This confirmation is out of date. Nothing was stopped.", "")
+		return card(amber, "Server changed", "This confirmation is out of date. Nothing was stopped.", ""), nil
 	}
 	if r.Command == "connect" || (r.Command == "launch" && out.Running()) {
 		if !out.Running() {
-			return card(blue, "🌙  Server offline", "Use `/launch` and choose a game to start a session.", "")
+			return card(blue, "🌙  Server offline", "Use `/launch` and choose a game to start a session.", ""), nil
 		}
 		title := "🎮  Server online"
 		if name := games[out.GameName]; name != "" {
@@ -87,23 +91,31 @@ func (s *service) execute(ctx context.Context, r request, progress func(*discord
 		if r.Command == "launch" {
 			body += "\nA server is already running. Use `/destroy` before switching games."
 		}
-		return card(green, title, body, "")
+		return card(green, title, body, ""), nil
 	}
 	var op, title string
 	switch r.Command {
 	case "launch":
 		if games[r.Game] == "" {
-			return card(red, "Unknown game", "Choose Barotrauma or Kenshi.", "")
+			return card(red, "Unknown game", "Choose Barotrauma or Kenshi.", ""), nil
 		}
 		op, title = "up", "🚀  Launching "+games[r.Game]
 	case "destroy", "shutdown", "down", "stop":
-		if !out.Running() {
-			return card(blue, "🌙  Already offline", "No active game server was found.", "")
+		// No outputs usually means offline, but a failed launch can leave resources behind
+		// without outputs. Destroying is safe either way, so ask instead of refusing.
+		if !out.Running() && !r.Force {
+			return forceDestroyPrompt()
+		}
+		if out.Running() && r.Force {
+			return card(amber, "Server changed", "A server is running now, so nothing was destroyed. Use `/destroy` to shut it down.", ""), nil
 		}
 		op, title = "destroy", "🛑  Shutting down"
+		if r.Force {
+			title = "🧹  Cleaning up"
+		}
 		r.Game = ""
 	default:
-		return card(red, "Unknown command", "Use `/launch`, `/connect` or `/destroy`.", "")
+		return card(red, "Unknown command", "Use `/launch`, `/connect` or `/destroy`.", ""), nil
 	}
 	report := func(body string) {
 		msg := card(blue, title, body, s.stack.URL())
@@ -121,18 +133,21 @@ func (s *service) execute(ctx context.Context, r request, progress func(*discord
 		s.live.unknown(editPanel)
 		var failure *pulumi.ConfigError
 		if errors.As(err, &failure) {
-			return s.configFailure(r, link, failure)
+			return s.configFailure(r, link, failure), nil
 		}
 		log.Printf("Pulumi %s failed (%s): %v", op, link, err)
 		msg := card(red, "⚠  Pulumi update failed", "Requested by "+actor+". Check the run for partial changes before retrying.", link)
 		s.notifyAdmins(r, msg)
-		return msg
+		return msg, nil
 	}
 	var msg *discordgo.MessageEmbed
 	if op == "destroy" {
 		s.clearSession()
 		s.live.current(s.cfg.Stack, pulumi.Outputs{}, editPanel)
 		msg = card(blue, "🌙  Game server stopped", "Shut down by "+actor, link)
+		if r.Force {
+			msg = card(blue, "🧹  Cleanup finished", "Leftover resources, if there were any, were removed. Requested by "+actor, link)
+		}
 	} else {
 		started := time.Now().UTC()
 		o, err := s.stack.Outputs(ctx)
@@ -151,5 +166,5 @@ func (s *service) execute(ctx context.Context, r request, progress func(*discord
 		msg = card(green, "🚀  "+games[r.Game]+" deployed", body, link)
 	}
 	s.notifyAdmins(r, msg)
-	return msg
+	return msg, nil
 }

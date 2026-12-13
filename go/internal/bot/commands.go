@@ -9,6 +9,9 @@ import (
 	"github.com/bwmarrin/discordgo"
 )
 
+// destroyCommands are the names that shut down the game server.
+var destroyCommands = []string{"destroy", "shutdown", "stop", "down"}
+
 func commands() []*discordgo.ApplicationCommand {
 	var gameChoices []*discordgo.ApplicationCommandOptionChoice
 	for _, game := range slices.Sorted(maps.Keys(games)) {
@@ -35,7 +38,7 @@ func commands() []*discordgo.ApplicationCommand {
 		{Name: "status", Description: "Check server status, game, and session uptime"},
 		{Name: "connect", Description: "Get the current server address and port"},
 	}
-	for _, name := range []string{"destroy", "shutdown", "stop", "down"} {
+	for _, name := range destroyCommands {
 		cmds = append(cmds, &discordgo.ApplicationCommand{Name: name, Description: "Shut down the game server"})
 	}
 	for _, cmd := range cmds {
@@ -82,15 +85,13 @@ func (s *service) handle(ctx context.Context, bot *discordgo.Session, i *discord
 	}
 	responseType := discordgo.InteractionResponseChannelMessageWithSource
 	if i.Type == discordgo.InteractionMessageComponent {
-		if !guild {
-			return
-		}
-		key := shutdownClick(bot, i, user.ID)
-		if key == "" {
+		// Buttons come from the status card in a guild, or from a /destroy reply in a guild or DM.
+		confirmed, ok := shutdownClick(bot, i)
+		if !ok {
 			return
 		}
 		r.Command = "destroy"
-		r.Expected = key
+		r.Expected, r.Force = confirmed.expected, confirmed.force
 		responseType = discordgo.InteractionResponseUpdateMessage
 	} else {
 		data := i.ApplicationCommandData()
@@ -105,9 +106,10 @@ func (s *service) handle(ctx context.Context, bot *discordgo.Session, i *discord
 	}
 
 	first := card(blue, "🔎  Checking server", "Reading the server stack…", "")
-	// Keep the live panel as the only public status card.
+	// The live panel is pretty much the only public status card
 	var flags discordgo.MessageFlags
-	if guild && (r.Command == "status" || r.Command == "launch") {
+	private := r.Command == "status" || r.Command == "launch" || slices.Contains(destroyCommands, r.Command)
+	if guild && i.Type == discordgo.InteractionApplicationCommand && private {
 		flags = discordgo.MessageFlagsEphemeral
 	}
 	err := bot.InteractionRespond(i, &discordgo.InteractionResponse{
@@ -123,12 +125,16 @@ func (s *service) handle(ctx context.Context, bot *discordgo.Session, i *discord
 		_, err := bot.InteractionResponseEdit(i, &discordgo.WebhookEdit{Embeds: &[]*discordgo.MessageEmbed{msg}})
 		return err
 	}
-	final := s.execute(ctx, r, func(msg *discordgo.MessageEmbed) {
+	final, rows := s.execute(ctx, r, func(msg *discordgo.MessageEmbed) {
 		if err := edit(msg); err != nil {
 			log.Printf("Progress edit failed for %s", r.ID)
 		}
 	})
-	if err := edit(final); err != nil {
+	if rows == nil {
+		rows = []discordgo.MessageComponent{}
+	}
+	_, err = bot.InteractionResponseEdit(i, &discordgo.WebhookEdit{Embeds: &[]*discordgo.MessageEmbed{final}, Components: &rows})
+	if err != nil {
 		// Interaction tokens expire after 15 minutes.
 		if err := s.dm(user.ID, final); err != nil {
 			log.Printf("Failed to deliver result for %s", r.ID)
