@@ -124,11 +124,7 @@ func (l *liveStatus) current(stack string, out pulumi.Outputs, mode panelUpdate)
 	if out.InstanceID != "" {
 		key = instanceKey(stack, out)
 	}
-	body := "Waiting for the server IP."
-	if out.IP != "" {
-		body = "Server running at\n`" + out.IP + "`"
-	}
-	l.publish(mode, "🟢  "+game, body, green, key)
+	l.publish(mode, "🟢  "+game, connection(out), green, key)
 }
 
 func (l *liveStatus) unknown(mode panelUpdate) {

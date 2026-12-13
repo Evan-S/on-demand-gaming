@@ -33,14 +33,14 @@ func card(color int, title, body, link string) *discordgo.MessageEmbed {
 }
 
 func connection(o pulumi.Outputs) string {
-	addr := o.Connect
-	if addr == "" {
-		addr = o.IP
+	body := "The connection address is pending. Try `/connect` again shortly."
+	if o.Connect != "" {
+		body = "**Server running at**\n```\n" + o.Connect + "\n```"
 	}
-	if addr == "" {
-		return "The connection address is pending. Try `/connect` again shortly."
+	if o.Running() {
+		body += "\n\nPlease remember to shut down the server when not in use."
 	}
-	return "**Join by address**\n```\n" + addr + "\n```"
+	return body
 }
 
 func buttons(items ...discordgo.MessageComponent) []discordgo.MessageComponent {

@@ -9,7 +9,7 @@ import (
 
 func commands() []*discordgo.ApplicationCommand {
 	cmds := []*discordgo.ApplicationCommand{
-		{Name: "launch", Description: "Start a game server using the persistent save volume", Options: []*discordgo.ApplicationCommandOption{{
+		{Name: "launch", Description: "Start a game server", Options: []*discordgo.ApplicationCommandOption{{
 			Type: discordgo.ApplicationCommandOptionString, Name: "game", Description: "Choose a game", Required: true,
 			Choices: []*discordgo.ApplicationCommandOptionChoice{
 				{Name: games["barotrauma"], Value: "barotrauma"},
@@ -23,7 +23,7 @@ func commands() []*discordgo.ApplicationCommand {
 		{Name: "connect", Description: "Get the current server address and port"},
 	}
 	for _, name := range []string{"destroy", "shutdown", "stop", "down"} {
-		cmds = append(cmds, &discordgo.ApplicationCommand{Name: name, Description: "Shut down the game server and retain the save volume"})
+		cmds = append(cmds, &discordgo.ApplicationCommand{Name: name, Description: "Shut down the game server"})
 	}
 	for _, cmd := range cmds {
 		cmd.Contexts = &[]discordgo.InteractionContextType{discordgo.InteractionContextGuild, discordgo.InteractionContextBotDM}
