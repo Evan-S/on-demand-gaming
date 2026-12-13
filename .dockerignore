@@ -3,5 +3,5 @@
 credentials/
 **/Pulumi.*.yaml
 config/
-pulumi/compute/node_modules/
-pulumi/compute/bin/
+pulumi/*/node_modules/
+pulumi/*/bin/
