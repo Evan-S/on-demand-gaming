@@ -116,7 +116,7 @@ func (s *service) execute(ctx context.Context, r request, progress func(*discord
 	if op == "destroy" {
 		s.clearSession()
 		s.live.current(s.cfg.Stack, pulumi.Outputs{}, editPanel)
-		msg = card(blue, "🌙  Game server stopped", "Shut down by "+actor+". The persistent game volume is retained.", link)
+		msg = card(blue, "🌙  Game server stopped", "Shut down by "+actor, link)
 	} else {
 		started := time.Now().UTC()
 		o, err := s.stack.Outputs(ctx)
