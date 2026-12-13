@@ -3,18 +3,29 @@ package bot
 import (
 	"context"
 	"log"
+	"maps"
+	"slices"
 
 	"github.com/bwmarrin/discordgo"
 )
 
 func commands() []*discordgo.ApplicationCommand {
+	var gameChoices []*discordgo.ApplicationCommandOptionChoice
+	for _, game := range slices.Sorted(maps.Keys(games)) {
+		gameChoices = append(gameChoices, &discordgo.ApplicationCommandOptionChoice{Name: games[game], Value: game})
+	}
+	scope := &discordgo.ApplicationCommandOption{
+		Type: discordgo.ApplicationCommandOptionString, Name: "game", Description: "Choose a game or global settings", Required: true,
+		Choices: append(gameChoices, &discordgo.ApplicationCommandOptionChoice{Name: "Global", Value: "global"}),
+	}
 	cmds := []*discordgo.ApplicationCommand{
 		{Name: "launch", Description: "Start a game server", Options: []*discordgo.ApplicationCommandOption{{
 			Type: discordgo.ApplicationCommandOptionString, Name: "game", Description: "Choose a game", Required: true,
-			Choices: []*discordgo.ApplicationCommandOptionChoice{
-				{Name: games["barotrauma"], Value: "barotrauma"},
-				{Name: games["kenshi"], Value: "kenshi"},
-			},
+			Choices: gameChoices,
+		}}},
+		{Name: "get-config", Description: "Show compute settings (bot admins only)", Options: []*discordgo.ApplicationCommandOption{scope}},
+		{Name: "set-config", Description: "Change a compute setting (bot admins only)", Options: []*discordgo.ApplicationCommandOption{scope, {
+			Type: discordgo.ApplicationCommandOptionString, Name: "setting", Description: "key=value, or just the key to unset an override", Required: true, Autocomplete: true,
 		}}},
 		{Name: "whitelist", Description: "Grant global bot access to a user (bot admins only)", Options: []*discordgo.ApplicationCommandOption{{
 			Type: discordgo.ApplicationCommandOptionUser, Name: "user", Description: "User to allow in DMs and restricted servers", Required: true,
@@ -27,13 +38,16 @@ func commands() []*discordgo.ApplicationCommand {
 	}
 	for _, cmd := range cmds {
 		cmd.Contexts = &[]discordgo.InteractionContextType{discordgo.InteractionContextGuild, discordgo.InteractionContextBotDM}
+		if cmd.Name == "get-config" || cmd.Name == "set-config" {
+			cmd.Contexts = &[]discordgo.InteractionContextType{discordgo.InteractionContextBotDM}
+		}
 		cmd.IntegrationTypes = &[]discordgo.ApplicationIntegrationType{discordgo.ApplicationIntegrationGuildInstall}
 	}
 	return cmds
 }
 
 func (s *service) handle(ctx context.Context, bot *discordgo.Session, i *discordgo.Interaction) {
-	if i.Type != discordgo.InteractionApplicationCommand && i.Type != discordgo.InteractionMessageComponent {
+	if i.Type != discordgo.InteractionApplicationCommandAutocomplete && i.Type != discordgo.InteractionApplicationCommand && i.Type != discordgo.InteractionMessageComponent {
 		return
 	}
 	user := i.User
@@ -46,6 +60,16 @@ func (s *service) handle(ctx context.Context, bot *discordgo.Session, i *discord
 	r := request{ID: i.ID, User: user.ID, Guild: i.GuildID}
 	guild := i.Context == discordgo.InteractionContextGuild && i.GuildID != ""
 	dm := i.Context == discordgo.InteractionContextBotDM && i.GuildID == ""
+	if i.Type != discordgo.InteractionMessageComponent {
+		data := i.ApplicationCommandData()
+		if data.Name == "get-config" || data.Name == "set-config" {
+			s.handleConfig(ctx, bot, i, data, dm && s.cfg.isAdmin(user.ID))
+			return
+		}
+		if i.Type == discordgo.InteractionApplicationCommandAutocomplete {
+			return
+		}
+	}
 	if (!guild && !dm) || !s.allows(i.GuildID, user.ID) {
 		privateReply(bot, i, card(red, "🔒  Access restricted", "Use an authorized server or ask an admin for DM access.", ""))
 		return

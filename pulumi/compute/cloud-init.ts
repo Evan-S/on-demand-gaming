@@ -17,10 +17,6 @@ function readConfig(directory: string): CloudConfig {
 
 export function cloudInit(game: Game, storageMountId: pulumi.Output<string>) {
   const { saveProfile } = game;
-  if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(saveProfile)) {
-    throw new Error("saveProfile must be 1–63 lowercase letters, digits, or hyphens and start with a letter or digit.");
-  }
-
   const shared = readConfig(".");
   const extra = readConfig(path.join("games", game.name));
   const config = {

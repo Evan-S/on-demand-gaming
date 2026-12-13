@@ -1,0 +1,57 @@
+[
+  {
+    "name": "plan",
+    "type": "string",
+    "default": "global:plan",
+    "description": "VX1 instance plan with local NVMe storage (-<N>s). Overrides the global plan."
+  },
+  {
+    "name": "saveProfile",
+    "type": "string",
+    "default": "default",
+    "description": "Persistent save profile mounted as the game user's home."
+  },
+  {
+    "name": "gamePort",
+    "type": "integer",
+    "default": 27015,
+    "description": "UDP game port. Must be lower than queryPort."
+  },
+  {
+    "name": "queryPort",
+    "type": "integer",
+    "default": 27016,
+    "description": "UDP query port. Must be higher than gamePort."
+  },
+  {
+    "name": "serverName",
+    "type": "string",
+    "default": "The Asylum",
+    "description": "Server name shown in the browser."
+  },
+  {
+    "name": "serverPassword",
+    "type": "string",
+    "secret": true,
+    "default": "asdf",
+    "description": "Password for joining the server."
+  },
+  {
+    "name": "maxPlayers",
+    "type": "integer",
+    "default": 8,
+    "description": "Player limit."
+  },
+  {
+    "name": "publicServer",
+    "type": "boolean",
+    "default": true,
+    "description": "List the server in the public browser."
+  },
+  {
+    "name": "adminSteamIds",
+    "type": "string[]",
+    "default": [],
+    "description": "SteamID64s granted Admin at startup. Supply a JSON array of quoted 17-digit IDs."
+  }
+]

@@ -1,29 +1,32 @@
 import * as pulumi from "@pulumi/pulumi";
+import { ComputeConfig, ConfigValidationError } from "../../config-validation";
 import type { GameDefinition } from "..";
 
-export function barotrauma(cfg: pulumi.Config): GameDefinition {
-  const gamePort = cfg.getNumber("gamePort") ?? 27015;
-  const queryPort = cfg.getNumber("queryPort") ?? 27016;
-  if (!Number.isInteger(gamePort) || !Number.isInteger(queryPort) ||
-      gamePort < 1 || queryPort > 65535 || gamePort >= queryPort) {
-    throw new Error("gamePort and queryPort must be valid ports with gamePort below queryPort.");
+export function barotrauma(cfg: ComputeConfig): GameDefinition {
+  const gamePort = cfg.integer("gamePort", 27015);
+  const queryPort = cfg.integer("queryPort", 27016);
+  if (gamePort < 1 || queryPort > 65535 || gamePort >= queryPort) {
+    throw new ConfigValidationError("gamePort and queryPort must be valid ports with gamePort below queryPort.");
   }
 
   const serverName = cfg.get("serverName") ?? "The Asylum";
   const serverPassword = cfg.getSecret("serverPassword") ?? pulumi.secret("asdf");
-  const maxPlayers = cfg.getNumber("maxPlayers") ?? 8;
-  const publicServer = cfg.getBoolean("publicServer") ?? true;
-  const adminSteamIds = cfg.getObject<string[]>("adminSteamIds") ?? [];
-  if (!Array.isArray(adminSteamIds) || adminSteamIds.some(id =>
-    typeof id !== "string" || !/^\d{17}$/.test(id) ||
+  const maxPlayers = cfg.integer("maxPlayers", 8);
+  if (maxPlayers < 1) {
+    throw new ConfigValidationError("barotrauma:maxPlayers must be positive.");
+  }
+  const publicServer = cfg.boolean("publicServer", true);
+  const adminSteamIds = cfg.strings("adminSteamIds", [], "SteamID64 strings");
+  if (adminSteamIds.some(id =>
+    !/^\d{17}$/.test(id) ||
     BigInt(id) <= 76561197960265728n || BigInt(id) > 76561202255233023n)) {
-    throw new Error("adminSteamIds must be an array of quoted SteamID64 strings for individual accounts.");
+    throw new ConfigValidationError("adminSteamIds must be an array of quoted SteamID64 strings for individual accounts.");
   }
 
   // Both settings are quoted in a systemd EnvironmentFile.
   const unsafe = /["\\\r\n$`]/;
   if (unsafe.test(serverName)) {
-    throw new Error("serverName can't contain quotes, backslashes, $, backticks or newlines.");
+    throw new ConfigValidationError("serverName can't contain quotes, backslashes, $, backticks or newlines.");
   }
 
   return {
@@ -33,7 +36,7 @@ export function barotrauma(cfg: pulumi.Config): GameDefinition {
     connectPort: gamePort,
     values: serverPassword.apply(password => {
       if (unsafe.test(password)) {
-        throw new Error("serverPassword can't contain quotes, backslashes, $, backticks or newlines.");
+        throw new ConfigValidationError("serverPassword can't contain quotes, backslashes, $, backticks or newlines.");
       }
       return {
         SERVER_NAME: serverName,

@@ -1,0 +1,46 @@
+[
+  {
+    "name": "plan",
+    "type": "string",
+    "default": "global:plan",
+    "description": "VX1 instance plan with local NVMe storage (-<N>s). Overrides the global plan."
+  },
+  {
+    "name": "saveProfile",
+    "type": "string",
+    "default": "default",
+    "description": "Persistent save profile mounted as the game user's home. Each profile has its own Wasteland world."
+  },
+  {
+    "name": "gamePort",
+    "type": "integer",
+    "default": 7777,
+    "description": "UDP port for Join by Address (1024–65535)."
+  },
+  {
+    "name": "maxPlayers",
+    "type": "integer",
+    "default": 8,
+    "description": "Maximum simultaneous connections (1–256)."
+  },
+  {
+    "name": "openWorld",
+    "type": "boolean",
+    "default": false,
+    "description": "Let anyone with the address join without a password. Ignores serverPassword when true."
+  },
+  {
+    "name": "serverPassword",
+    "type": "string",
+    "secret": true,
+    "required": true,
+    "description": "World password for players. Required unless openWorld is true."
+  },
+  {
+    "name": "ownerPassword",
+    "type": "string",
+    "secret": true,
+    "required": true,
+    "description": "Private owner password for /login. Use a different password from serverPassword."
+  }
+]

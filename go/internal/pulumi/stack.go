@@ -68,13 +68,34 @@ func (p Stack) runURL(ctx context.Context, message string) string {
 
 const StorageStage = "Persistent game storage"
 
-func resourceStage(line []byte) string {
-	var event struct {
-		ResourcePreEvent *struct {
-			Metadata struct{ Type string }
-		}
+// ConfigError carries only the marked message from compute/config-validation.ts.
+type ConfigError struct{ Message string }
+
+func (e *ConfigError) Error() string { return e.Message }
+
+type engineEvent struct {
+	DiagnosticEvent *struct{ Severity, Message string }
+
+	ResourcePreEvent *struct {
+		Metadata struct{ Type string }
 	}
-	if json.Unmarshal(line, &event) != nil || event.ResourcePreEvent == nil {
+}
+
+func (event engineEvent) configError() *ConfigError {
+	d := event.DiagnosticEvent
+	if d == nil || d.Severity != "error" {
+		return nil
+	}
+	line, _, _ := strings.Cut(strings.TrimSpace(d.Message), "\n")
+	message, ok := strings.CutPrefix(line, "CONFIG_VALIDATION: ")
+	if !ok || message == "" {
+		return nil
+	}
+	return &ConfigError{Message: message}
+}
+
+func (event engineEvent) resourceStage() string {
+	if event.ResourcePreEvent == nil {
 		return ""
 	}
 	kind := strings.ToLower(event.ResourcePreEvent.Metadata.Type)
@@ -106,16 +127,26 @@ func (p Stack) Change(ctx context.Context, op, game, id string, progress func(st
 	}
 	reader := bufio.NewReader(pipe)
 	seen := make(map[string]bool)
+	var validation *ConfigError
 	for {
 		line, readErr := reader.ReadBytes('\n')
-		if stage := resourceStage(line); stage != "" && !seen[stage] {
-			progress(stage)
-			seen[stage] = true
+		var event engineEvent
+		if json.Unmarshal(line, &event) == nil {
+			if validation == nil {
+				validation = event.configError()
+			}
+			if stage := event.resourceStage(); stage != "" && !seen[stage] {
+				progress(stage)
+				seen[stage] = true
+			}
 		}
 		if readErr != nil {
 			break
 		}
 	}
 	err = cmd.Wait()
+	if err != nil && validation != nil {
+		err = validation
+	}
 	return p.runURL(ctx, message), err
 }

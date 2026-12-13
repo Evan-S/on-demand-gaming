@@ -57,14 +57,14 @@ write_files:
       #!/usr/bin/python3
       import json
       from pathlib import Path
-      import secrets
 
       rules = Path.home() / 'worlds/wasteland/rules.txt'
       rules.parent.mkdir(parents=True, exist_ok=True)
       current = rules.read_text(encoding='utf-8-sig') if rules.exists() else ''
       lines = current.splitlines()
       passwords = json.loads(Path('/etc/kenshi/passwords.json').read_text())
-      # Preserve the mod's other rules and the profile's passwords across launches.
+      # Preserve the mod's other rules and replace only the password lines from config.
+      # An empty world password writes an empty line, which the server treats as an open world.
       for role, configured in passwords.items():
           key = role + ' password'
           found = []
@@ -72,9 +72,7 @@ write_files:
               name, sep, value = line.partition('=')
               if sep and ' '.join(name.lower().split()) == key:
                   found.append(i)
-          if configured is None and found and lines[found[-1]].partition('=')[2].strip():
-              continue
-          replacement = key + ' = ' + (configured or secrets.token_hex(12))
+          replacement = (key + ' = ' + configured).rstrip()
           if found:
               for i in found:
                   lines[i] = replacement

@@ -27,11 +27,17 @@ func Run(ctx context.Context) error {
 	}
 	bot.Identify.Intents = discordgo.IntentsGuilds
 	store := state.New("/var/lib/on-demand-gaming")
+	stack := pulumi.Stack{Name: cfg.Stack, Dir: "/on-demand-gaming/compute"}
+	providers, err := loadProviders(stack.Dir)
+	if err != nil {
+		return err
+	}
 	s := &service{
-		cfg:   cfg,
-		stack: pulumi.Stack{Name: cfg.Stack, Dir: "/on-demand-gaming/compute"},
-		store: store,
-		live:  newLiveStatus(bot, cfg, store),
+		cfg:       cfg,
+		stack:     stack,
+		providers: providers,
+		store:     store,
+		live:      newLiveStatus(bot, cfg, store),
 		dm: func(id string, msg *discordgo.MessageEmbed) error {
 			ch, err := bot.UserChannelCreate(id)
 			if err != nil {

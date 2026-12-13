@@ -1,4 +1,5 @@
 import * as pulumi from "@pulumi/pulumi";
+import { ComputeConfig, ConfigValidationError } from "../config-validation";
 import { barotrauma } from "./barotrauma";
 import { kenshi } from "./kenshi";
 
@@ -23,19 +24,23 @@ export interface Game extends GameDefinition {
 
 export function selectGame(name: string | undefined): Game {
   if (!name) {
-    throw new Error("Choose a game for this launch, e.g. GAME=barotrauma pulumi up.");
+    throw new ConfigValidationError("Choose a game for this launch, e.g. GAME=barotrauma pulumi up.");
   }
 
-  const cfg = new pulumi.Config(name);
+  const cfg = new ComputeConfig(name);
   let game: GameDefinition;
   switch (name) {
     case "barotrauma": game = barotrauma(cfg); break;
     case "kenshi": game = kenshi(cfg); break;
-    default: throw new Error(`Unsupported game "${name}". Choose barotrauma or kenshi.`);
+    default: throw new ConfigValidationError(`Unsupported game. Choose barotrauma or kenshi.`);
+  }
+  const saveProfile = cfg.get("saveProfile") ?? "default";
+  if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(saveProfile)) {
+    throw new ConfigValidationError(`${name}:saveProfile must be 1–63 lowercase letters, digits, or hyphens and start with a letter or digit.`);
   }
   return {
     ...game,
     plan: cfg.get("plan") ?? game.defaultPlan,
-    saveProfile: cfg.get("saveProfile") ?? "default",
+    saveProfile,
   };
 }

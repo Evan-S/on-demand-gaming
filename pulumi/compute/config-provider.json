@@ -1,0 +1,33 @@
+[
+  {
+    "name": "baseStack",
+    "type": "string",
+    "required": true,
+    "default": null,
+    "description": "Full stack name (org/project/stack) providing the region, volume IDs and SSH key ID."
+  },
+  {
+    "name": "adminCidrs",
+    "type": "string[]",
+    "default": ["0.0.0.0/0"],
+    "description": "IPv4 CIDRs allowed to reach SSH. Supply a JSON array of quoted CIDRs."
+  },
+  {
+    "name": "plan",
+    "type": "string",
+    "default": "vx1-c-2c-4g-120s",
+    "description": "VX1 instance plan with local NVMe storage (-<N>s). Games can override this."
+  },
+  {
+    "name": "osName",
+    "type": "string",
+    "default": "Ubuntu 24.04 LTS x64",
+    "description": "OS image name. Cloud-init uses Ubuntu 24.04 packages."
+  },
+  {
+    "name": "enableBackups",
+    "type": "boolean",
+    "default": false,
+    "description": "Request daily instance backups at 09:00 UTC on supported plans. Attached volumes are excluded."
+  }
+]

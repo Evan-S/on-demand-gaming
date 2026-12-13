@@ -2,6 +2,7 @@ package bot
 
 import (
 	"context"
+	"errors"
 	"log"
 	"sync"
 	"sync/atomic"
@@ -19,13 +20,14 @@ type request struct {
 }
 
 type service struct {
-	activity atomic.Pointer[discordgo.MessageEmbed]
-	live     *liveStatus
-	cfg      Config
-	stack    pulumi.Stack
-	mu       sync.Mutex
-	store    *state.Store
-	dm       func(string, *discordgo.MessageEmbed) error
+	activity  atomic.Pointer[discordgo.MessageEmbed]
+	live      *liveStatus
+	cfg       Config
+	stack     pulumi.Stack
+	providers providers
+	mu        sync.Mutex
+	store     *state.Store
+	dm        func(string, *discordgo.MessageEmbed) error
 }
 
 func (s *service) notifyAdmins(r request, msg *discordgo.MessageEmbed) {
@@ -38,6 +40,16 @@ func (s *service) notifyAdmins(r request, msg *discordgo.MessageEmbed) {
 			log.Printf("Could not DM admin %s: %v", id, err)
 		}
 	}
+}
+
+func (s *service) configFailure(r request, link string, failure *pulumi.ConfigError) *discordgo.MessageEmbed {
+	title := "⚠  Invalid server configuration"
+	detail := card(red, title, games[r.Game]+" launch requested by <@"+r.User+">.\n\n"+failure.Message, link)
+	s.notifyAdmins(r, detail)
+	if r.Guild == "" && s.cfg.isAdmin(r.User) {
+		return detail
+	}
+	return card(red, title, "The server could not start. Please contact a bot admin.", "")
 }
 
 func (s *service) execute(ctx context.Context, r request, progress func(*discordgo.MessageEmbed)) *discordgo.MessageEmbed {
@@ -107,6 +119,10 @@ func (s *service) execute(ctx context.Context, r request, progress func(*discord
 	actor := "<@" + r.User + ">"
 	if err != nil {
 		s.live.unknown(editPanel)
+		var failure *pulumi.ConfigError
+		if errors.As(err, &failure) {
+			return s.configFailure(r, link, failure)
+		}
 		log.Printf("Pulumi %s failed (%s): %v", op, link, err)
 		msg := card(red, "⚠  Pulumi update failed", "Requested by "+actor+". Check the run for partial changes before retrying.", link)
 		s.notifyAdmins(r, msg)

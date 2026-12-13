@@ -25,6 +25,8 @@ async function launch(game, settings) {
     "gaming-vultr:maxPlayers": "2",
     "barotrauma:saveProfile": "campaign",
     "kenshi:saveProfile": "sandbox",
+    "kenshi:serverPassword": "default-join",
+    "kenshi:ownerPassword": "default-owner",
     ...settings,
   });
   delete require.cache[require.resolve("./bin/index")];
@@ -124,11 +126,32 @@ test("Kenshi launches Shared Wastelands with its own profile, passwords and UDP 
   assert.doesNotMatch(data, /barotrauma|steamcmd|BARO_|placeholder/i);
 });
 
-test("Kenshi defaults match Join by Address and allow profile-local password generation", async () => {
+test("Kenshi defaults match Join by Address", async () => {
   const { outputs, scripts } = await launch("kenshi", {});
   assert.equal(outputs.connect, "192.0.2.1:7777");
-  assert.deepEqual(JSON.parse(scripts["/etc/kenshi/passwords.json"]), { world: null, owner: null });
+  assert.deepEqual(JSON.parse(scripts["/etc/kenshi/passwords.json"]), { world: "default-join", owner: "default-owner" });
   assert.match(scripts["/usr/local/bin/kenshi-start"], /--max-connected 8/);
+});
+
+test("Kenshi open worlds write an empty world password and ignore a configured one", async () => {
+  const { scripts } = await launch("kenshi", { "kenshi:openWorld": "true" });
+  assert.deepEqual(JSON.parse(scripts["/etc/kenshi/passwords.json"]), { world: "", owner: "default-owner" });
+});
+
+test("Kenshi requires a world password unless the world is open", () => {
+  const { selectGame } = require("./bin/games");
+  for (const settings of [{}, { "kenshi:openWorld": "false" }]) {
+    pulumi.runtime.setAllConfig({ "kenshi:ownerPassword": "owner", ...settings });
+    assert.throws(() => selectGame("kenshi"), /CONFIG_VALIDATION: kenshi:serverPassword is required unless kenshi:openWorld is true/);
+  }
+});
+
+test("Kenshi always requires an owner password", () => {
+  const { selectGame } = require("./bin/games");
+  for (const settings of [{ "kenshi:serverPassword": "join" }, { "kenshi:openWorld": "true" }]) {
+    pulumi.runtime.setAllConfig(settings);
+    assert.throws(() => selectGame("kenshi"), /CONFIG_VALIDATION: kenshi:ownerPassword is required/);
+  }
 });
 
 test("both games inherit the shared plan unless overridden individually", async () => {
@@ -149,9 +172,9 @@ test("both games inherit the shared plan unless overridden individually", async 
 
 test("invalid Kenshi ports and player counts are rejected", () => {
   const { selectGame } = require("./bin/games");
-  pulumi.runtime.setAllConfig({ "kenshi:gamePort": "65536" });
+  pulumi.runtime.setAllConfig({ "kenshi:gamePort": "65536", "kenshi:openWorld": "true", "kenshi:ownerPassword": "owner" });
   assert.throws(() => selectGame("kenshi"), /kenshi:gamePort/);
-  pulumi.runtime.setAllConfig({ "kenshi:maxPlayers": "257" });
+  pulumi.runtime.setAllConfig({ "kenshi:maxPlayers": "257", "kenshi:openWorld": "true", "kenshi:ownerPassword": "owner" });
   assert.throws(() => selectGame("kenshi"), /kenshi:maxPlayers/);
 });
 
@@ -168,4 +191,23 @@ test("invalid Barotrauma ports and Steam IDs are rejected", () => {
   assert.throws(() => selectGame("barotrauma"), /valid ports/);
   pulumi.runtime.setAllConfig({ "barotrauma:adminSteamIds": "[76561197960265729]" });
   assert.throws(() => selectGame("barotrauma"), /quoted SteamID64/);
+});
+
+test("bad config produces a marked diagnostic without echoing the input", () => {
+  const { selectGame } = require("./bin/games");
+  const { ConfigValidationError } = require("./bin/config-validation");
+  for (const [game, key] of [
+    ["kenshi", "gamePort"], ["kenshi", "saveProfile"], ["kenshi", "openWorld"], ["barotrauma", "publicServer"],
+    ["barotrauma", "adminSteamIds"], ["barotrauma", "maxPlayers"],
+  ]) {
+    pulumi.runtime.setAllConfig({ "kenshi:serverPassword": "join", "kenshi:ownerPassword": "owner", [`${game}:${key}`]: "12/invalid" });
+    assert.throws(() => selectGame(game), err => {
+      assert.ok(err instanceof ConfigValidationError);
+      assert.ok(pulumi.RunError.isInstance(err));
+      assert.match(err.message, /^CONFIG_VALIDATION: /);
+      assert.ok(err.message.includes(key));
+      assert.ok(!err.message.includes("12/invalid"));
+      return true;
+    });
+  }
 });
