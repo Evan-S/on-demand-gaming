@@ -73,6 +73,7 @@ test("Barotrauma uses namespaced settings and opens only its configured UDP port
     "barotrauma:adminSteamIds": '["76561197960265729"]',
   });
   assert.equal(instance.tags[0], "barotrauma");
+  assert.equal(instance.plan, "vx1-c-2c-4g-120s");
   assert.equal(typeof instance.userData.value, "string"); // Pulumi secret wrapper
   assert.equal(outputs.connect, "192.0.2.1:28000");
   assert.equal(rules.length, 5);
@@ -102,6 +103,7 @@ test("Kenshi launches Shared Wastelands with its own profile, passwords and UDP 
     "kenshi:ownerPassword": "owner-only",
   });
   assert.equal(instance.tags[0], "kenshi");
+  assert.equal(instance.plan, "vx1-c-2c-4g-120s");
   assert.equal(typeof instance.userData.value, "string");
   assert.equal(outputs.connect, "192.0.2.1:28020");
   assert.equal(rules.length, 3);
@@ -125,6 +127,22 @@ test("Kenshi defaults match Join by Address and allow profile-local password gen
   assert.equal(outputs.connect, "192.0.2.1:7777");
   assert.deepEqual(JSON.parse(scripts["/etc/kenshi/passwords.json"]), { world: null, owner: null });
   assert.match(scripts["/usr/local/bin/kenshi-start"], /--max-connected 8/);
+});
+
+test("both games inherit the shared plan unless overridden individually", async () => {
+  const shared = { "gaming-vultr:plan": "vx1-m-2c-16g-120s" };
+  assert.equal((await launch("kenshi", shared)).instance.plan, shared["gaming-vultr:plan"]);
+  assert.equal((await launch("barotrauma", shared)).instance.plan, shared["gaming-vultr:plan"]);
+
+  const overrides = {
+    ...shared,
+    "kenshi:plan": "vx1-g-2c-8g-120s",
+    "barotrauma:plan": "vx1-c-2c-4g-120s",
+  };
+  for (const name of ["kenshi", "barotrauma"]) {
+    const { instance } = await launch(name, overrides);
+    assert.equal(instance.plan, overrides[`${name}:plan`]);
+  }
 });
 
 test("invalid Kenshi ports and player counts are rejected", () => {

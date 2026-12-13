@@ -16,7 +16,7 @@ The inline `GAME` environment variable lasts for one command. Both preview and u
 |---|---|---|
 | `baseStack` | required | Full stack name providing region, volume IDs, and SSH key ID. |
 | `adminCidrs` | `["0.0.0.0/0"]` | IPv4 CIDRs allowed to reach SSH. Set with `pulumi config set --path 'adminCidrs[0]' YOUR_ADDRESS/32`. |
-| `plan` | `vx1-g-2c-8g-120s` | Must end in `-<N>s`, which means it boots from local NVMe. |
+| `plan` | `vx1-c-2c-4g-120s` | Requires local NVMe (`-<N>s`). Override per game with `<game>:plan`. |
 | `osName` | `Ubuntu 24.04 LTS x64` | Cloud-init uses Ubuntu 24.04 packages. |
 | `enableBackups` | `false` | Requests daily instance backups at 09:00 UTC on supported plans. Attached data volumes are outside instance backups. |
 

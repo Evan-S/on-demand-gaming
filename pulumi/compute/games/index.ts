@@ -10,12 +10,14 @@ export interface GamePort {
 export interface GameDefinition {
   name: string;
   user: string;
+  defaultPlan?: string;
   ports: GamePort[];
   connectPort?: number;
   values: pulumi.Input<Record<string, string>>;
 }
 
 export interface Game extends GameDefinition {
+  plan?: string;
   saveProfile: string;
 }
 
@@ -31,5 +33,9 @@ export function selectGame(name: string | undefined): Game {
     case "kenshi": game = kenshi(cfg); break;
     default: throw new Error(`Unsupported game "${name}". Choose barotrauma or kenshi.`);
   }
-  return { ...game, saveProfile: cfg.get("saveProfile") ?? "default" };
+  return {
+    ...game,
+    plan: cfg.get("plan") ?? game.defaultPlan,
+    saveProfile: cfg.get("saveProfile") ?? "default",
+  };
 }

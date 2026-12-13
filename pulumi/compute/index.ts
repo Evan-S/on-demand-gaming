@@ -18,7 +18,7 @@ const storageId = base.requireOutput("storageId") as pulumi.Output<string>;
 const storageMountId = base.requireOutput("storageMountId") as pulumi.Output<string>;
 const sshKeyId = base.requireOutput("sshKeyId") as pulumi.Output<string>;
 const adminCidrs = cfg.getObject<string[]>("adminCidrs") ?? ["0.0.0.0/0"];
-const plan = cfg.get("plan") ?? "vx1-g-2c-8g-120s"; // -<N>s = local NVMe boot
+const plan = game.plan ?? cfg.get("plan") ?? "vx1-c-2c-4g-120s"; // -<N>s = local NVMe boot
 const osName = cfg.get("osName") ?? "Ubuntu 24.04 LTS x64"; // cloud-init assumes 24.04
 
 const enableBackups = cfg.getBoolean("enableBackups") ?? false;
@@ -28,7 +28,7 @@ const enableBackups = cfg.getBoolean("enableBackups") ?? false;
 // ---------------------------------------------------------------------------
 if (!/^vx1-[a-z]-\d+c-\d+g-\d+s$/.test(plan)) {
   throw new Error(
-    `plan "${plan}": use a VX1 plan with local storage (e.g. vx1-g-2c-8g-120s). ` +
+    `plan "${plan}": use a VX1 plan with local storage (e.g. vx1-c-2c-4g-120s). ` +
       `Block-storage-only VX1 plans need a bootable volume and can't take a startup script.`,
   );
 }
