@@ -3,6 +3,7 @@ package_update: true
 package_upgrade: true
 packages:
   - e2fsprogs
+  - python3
 
 users:
   - default
@@ -87,3 +88,92 @@ write_files:
         echo "$home is mounted from an unexpected save profile." >&2
         exit 1
       fi
+
+  # Vultr has no graceful shutdown API: its halt is a hard power-off. On destroy, the
+  # deployer asks this listener to stop the game first, then halts the instance.
+  - path: /etc/game-shutdown/token
+    owner: root:root
+    permissions: "0600"
+    content: "{{SHUTDOWN_TOKEN}}"
+
+  - path: /usr/local/sbin/game-stop
+    owner: root:root
+    permissions: "0755"
+    content: |
+      #!/bin/bash
+      set -euo pipefail
+      # Stop the game as systemd normally would so its own stop logic runs (e.g. kenshi-stop
+      # waits for the world to save), then unmount the volume before the power is cut.
+      systemctl stop {{GAME}}.service
+      sync
+      if mountpoint -q /home/{{GAME_USER}}; then umount /home/{{GAME_USER}}; fi
+      if mountpoint -q /srv/game-data; then umount /srv/game-data; fi
+
+  - path: /usr/local/sbin/game-shutdown-listener
+    owner: root:root
+    permissions: "0755"
+    content: |
+      #!/usr/bin/python3
+      """Usage: game-shutdown-listener PORT TOKEN_FILE STOP_COMMAND...
+
+      POST /shutdown with "Authorization: Bearer <token>" runs STOP_COMMAND and replies
+      200 once it succeeds or 500 if it fails. Anything else gets 403 and runs nothing.
+      """
+      import hmac
+      import subprocess
+      import sys
+      from http.server import BaseHTTPRequestHandler, HTTPServer
+      from pathlib import Path
+
+      port, token_file, stop_command = int(sys.argv[1]), sys.argv[2], sys.argv[3:]
+      expected = ("Bearer " + Path(token_file).read_text().strip()).encode()
+      if expected == b"Bearer ":
+          sys.exit("The shutdown token is empty.")
+
+
+      class Handler(BaseHTTPRequestHandler):
+          timeout = 10  # Drop idle connections so one client can't hold the listener.
+
+          def do_POST(self):
+              supplied = self.headers.get("Authorization", "").encode()
+              if self.path != "/shutdown" or not hmac.compare_digest(supplied, expected):
+                  return self.reply(403, "Forbidden")
+              try:
+                  result = subprocess.run(stop_command, capture_output=True, text=True, timeout=200)
+              except subprocess.TimeoutExpired:
+                  return self.reply(500, "The stop command timed out.")
+              if result.returncode != 0:
+                  return self.reply(500, result.stderr.strip()[-500:] or "The stop command failed.")
+              self.reply(200, "Stopped")
+
+          def reply(self, status, text):
+              body = (text + "\n").encode()
+              self.send_response(status)
+              self.send_header("Content-Type", "text/plain")
+              self.send_header("Content-Length", str(len(body)))
+              self.end_headers()
+              self.wfile.write(body)
+
+
+      HTTPServer(("0.0.0.0", port), Handler).serve_forever()
+
+  - path: /etc/systemd/system/game-shutdown.service
+    owner: root:root
+    permissions: "0644"
+    content: |
+      [Unit]
+      Description=Graceful shutdown listener for the deployer
+      Wants=network-online.target
+      After=network-online.target
+
+      [Service]
+      ExecStart=/usr/local/sbin/game-shutdown-listener {{SHUTDOWN_PORT}} /etc/game-shutdown/token /usr/local/sbin/game-stop
+      Restart=always
+      RestartSec=5
+
+      [Install]
+      WantedBy=multi-user.target
+
+runcmd:
+  - systemctl daemon-reload
+  - systemctl enable --now --no-block game-shutdown.service

@@ -6,6 +6,7 @@ import { cloudInit } from "./cloud-init";
 import { createFirewall } from "./firewall";
 import { selectGame } from "./games";
 import { BlockStorageAttachment } from "./block-storage-attachment";
+import { ShutdownToken, shutdownPort } from "./guest-shutdown";
 
 // ---------------------------------------------------------------------------
 // Config
@@ -62,7 +63,8 @@ const instanceRegion = pulumi.all([region, planInfo.locations]).apply(([location
 // ---------------------------------------------------------------------------
 // Instance
 // ---------------------------------------------------------------------------
-const userData = cloudInit(game, storageMountId);
+const shutdownToken = new ShutdownToken("guest-shutdown").token;
+const userData = cloudInit(game, storageMountId, shutdownToken);
 const firewall = createFirewall(stackName, adminCidrs, game);
 
 const instance = new vultr.Instance(
@@ -91,7 +93,12 @@ const instance = new vultr.Instance(
   },
 );
 
-new BlockStorageAttachment("game-data", { storageId, instanceId: instance.id });
+new BlockStorageAttachment("game-data", {
+  storageId,
+  instanceId: instance.id,
+  guestAddress: pulumi.interpolate`${instance.mainIp}:${shutdownPort}`,
+  shutdownToken,
+});
 
 // ---------------------------------------------------------------------------
 // Outputs

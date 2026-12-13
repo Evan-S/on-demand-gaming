@@ -26,7 +26,7 @@ Deploy [the base stack](pulumi/base/README.md) once. It owns the Vultr data volu
 
 Use [the compute stack](pulumi/compute/README.md) to start and stop the on-demand server. From `pulumi/compute`, select one game for each launch with the GAME var, e.g. `GAME=barotrauma pulumi up`. Game settings use separate config namespaces, such as `barotrauma:maxPlayers`.
 
-Compute creates the firewall and one VX1 instance, then attaches the data volume. Destroying compute shuts down the instance, detaches the volume, and releases the instance. The next deployment mounts the same volume at `/srv/game-data`. Each game can have its own directory and multiple named save profiles on that volume.
+Compute creates the firewall and one VX1 instance, then attaches the data volume. Destroying compute stops the game cleanly, shuts down the instance, detaches the volume, and releases the instance. The next deployment mounts the same volume at `/srv/game-data`. Each game can have its own directory and multiple named save profiles on that volume.
 
 ## Remote
 ### Deployment

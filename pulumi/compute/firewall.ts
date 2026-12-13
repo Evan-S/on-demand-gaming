@@ -1,5 +1,6 @@
 import * as vultr from "@ediri/vultr";
 import type { Game, GamePort } from "./games";
+import { shutdownPort } from "./guest-shutdown";
 
 function allowGamePort(group: vultr.FirewallGroup, game: string, { protocol, port }: GamePort) {
   return (["v4", "v6"] as const).map(ipType =>
@@ -32,5 +33,15 @@ export function createFirewall(stackName: string, adminCidrs: string[], game: Ga
   for (const port of game.ports) {
     rules.push(...allowGamePort(group, game.name, port));
   }
+  // The shutdown token is what protects this port so we don't have to specify the deployer's address.
+  rules.push(new vultr.FirewallRule("shutdown-listener", {
+    firewallGroupId: group.id,
+    protocol: "tcp",
+    ipType: "v4",
+    subnet: "0.0.0.0",
+    subnetSize: 0,
+    port: String(shutdownPort),
+    notes: "graceful shutdown",
+  }));
   return { group, rules };
 }

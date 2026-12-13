@@ -45,7 +45,7 @@ nano /etc/barotrauma/server.env && systemctl restart barotrauma   # change name/
 
 - The server checks for updates through SteamCMD every time it starts, so `systemctl restart barotrauma` also updates it.
 - Settings passed on the command line (name, password, ports, max players, public) override `serversettings.xml`. Everything else, such as game mode and karma, goes in `/home/baro/server/serversettings.xml`.
-- Campaign saves are stored in `/home/baro/.local/share/Daedalic Entertainment GmbH/Barotrauma/`.
+- Campaign saves are stored in `/home/baro/.local/share/Daedalic Entertainment GmbH/Barotrauma/`. Shutting down a server mid-round will mean you lose progress. 
 - Pulumi changes to bootstrap settings replace the instance and reuse the volume. Edits to `/etc/barotrauma/server.env` take effect after a service restart and apply to the current instance.
 - The password is part of the instance's user-data, and anyone who can see the instance in the Vultr console can read it.
 
@@ -87,11 +87,23 @@ Changes take effect on the next deployment. The bot masks passwords in replies a
 
 The bot reads [config-provider.json](config-provider.json) for shared settings and each game's `games/<name>/config-provider.json` for game settings at startup. These files list the keys available to Discord, their types, defaults and descriptions. Keep them in sync with the TypeScript that sets deployment defaults. The files contain no live overrides.
 
+## Shutting down
+
+Vultr has no API for a graceful shutdown. Every instance runs a small listener on TCP port 47730 instead. On destroy, Pulumi sends it a per-deployment token. The listener stops `<game>.service` the way systemd normally would, which runs the game's own stop logic, and unmounts the volume. Pulumi then halts the instance and detaches the volume. If the listener can't be reached or the stop fails, destroy falls back to the plain halt so a broken server can still be removed.
+
+The port is open to all addresses because the deployer's address isn't known. Requests without the token are rejected and run nothing.
+
 ## Adding a game
 
 1. Create `games/<name>/index.ts` with a `GameDefinition` and register it in `games/index.ts`. Use the selected game’s namespaced Pulumi config for its settings. The `ports` array drives both Vultr IPv4/IPv6 rules and UFW. Set `connectPort` for the connection address.
    - If adding validators for game specific config, throw `ConfigValidationError` from [config-validation.ts](config-validation.ts) with a single line explaining the setting and how to fix it. Omit passwords and other raw inputs. The bot recognizes the `CONFIG_VALIDATION:` prefix on Pulumi error events.
 2. Add `games/<name>/cloud-init.yaml`. The renderer appends packages, users, files, and commands to the shared config. Use `{{KEY}}` for template values from the game definition.
     - Run `/usr/local/sbin/game-data-mount` as root before starting the server on each boot. See the Barotrauma service for an example.
+    - Name the service `<name>.service`. The shutdown listener stops it before the power is cut, so make sure stopping it saves the game. See `kenshi-stop` for an example.
 3. Create `games/<name>/config-provider.json` using [Kenshi](games/kenshi/config-provider.json) as an example. Include `plan`, `saveProfile` and every game setting. Give each entry an unqualified `name`, a `type` (`string`, `integer`, `boolean` or `string[]`), a `default` and a `description`. Use `global:plan` for an inherited plan. Mark passwords with `secret: true` and use `required: true` (without a `default`) for settings that must be configured.
 4. Add the name and display label to `games` in [messages.go](../../go/internal/bot/messages.go) so the bot loads the provider and offers the game in Discord.
+5. Add tests for the new game to [tests/](tests/) and run `npm test`. The tests run the program against Pulumi mocks, so they need no credentials.
+
+## Tests
+
+`npm test` type-checks [tests/](tests/) and runs them with Mocha through tsx, following [Pulumi's unit testing guide](https://www.pulumi.com/docs/iac/guides/testing/unit/). The tests import the program's TypeScript directly, so the type check covers the program too. The tests cover what each game deploys, config validation, the destroy and shutdown flow, and the guest's Python scripts. The script tests are skipped when `python3` isn't installed.

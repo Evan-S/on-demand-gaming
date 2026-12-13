@@ -3,6 +3,9 @@ import * as pulumi from "@pulumi/pulumi";
 interface Attachment {
   storageId: string;
   instanceId: string;
+  // host:port of the guest's shutdown listener. Missing from state written before it existed.
+  guestAddress?: string;
+  shutdownToken?: string;
 }
 
 interface BlockResponse {
@@ -50,11 +53,39 @@ async function waitFor(description: string, done: () => Promise<boolean>): Promi
   throw new Error(`Timed out waiting for ${description}.`);
 }
 
-class AttachmentProvider implements pulumi.dynamic.ResourceProvider<Attachment, Attachment> {
+/**
+ * Asks the guest to stop its game and unmount the volume (see game-shutdown-listener in
+ * cloud-init.yaml). Gives up quietly when the guest can't be reached or the stop fails, so a
+ * broken instance can still be destroyed.
+ */
+async function stopGuest(address: string | undefined, token: string | undefined): Promise<boolean> {
+  if (!address || !token) {
+    return false;
+  }
+  try {
+    const response = await globalThis.fetch(`http://${address}/shutdown`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+      // Longer than the listener's 200 second limit on the stop command.
+      signal: AbortSignal.timeout(240_000),
+    });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
+export class AttachmentProvider implements pulumi.dynamic.ResourceProvider<Attachment, Attachment> {
   async diff(_id: string, old: Attachment, desired: Attachment) {
     const replaces = (["storageId", "instanceId"] as const)
       .filter((key) => old[key] !== desired[key]);
-    return { changes: replaces.length > 0, replaces, deleteBeforeReplace: true };
+    const changes = replaces.length > 0 ||
+      old.guestAddress !== desired.guestAddress || old.shutdownToken !== desired.shutdownToken;
+    return { changes, replaces, deleteBeforeReplace: true };
+  }
+
+  async update(_id: string, _old: Attachment, desired: Attachment) {
+    return { outs: desired };
   }
 
   async create(inputs: Attachment) {
@@ -80,15 +111,16 @@ class AttachmentProvider implements pulumi.dynamic.ResourceProvider<Attachment, 
     return {};
   }
 
-  async delete(_id: string, { storageId, instanceId }: Attachment) {
+  async delete(_id: string, { storageId, instanceId, guestAddress, shutdownToken }: Attachment) {
     if (await attachedInstance(storageId) !== instanceId) {
       return;
     }
 
-    // Shut down the guest before detaching its mounted filesystem.
+    // Halt is a hard power-off, so first let the guest stop the game and unmount the volume.
     const instancePath = `/instances/${instanceId}`;
     const instance = await vultrRequest<InstanceResponse>(instancePath);
     if (instance && instance.instance.power_status !== "stopped") {
+      await stopGuest(guestAddress, shutdownToken);
       await vultrRequest(`${instancePath}/halt`, "POST");
       await waitFor(`instance ${instanceId} to stop`, async () => {
         const current = await vultrRequest<InstanceResponse>(instancePath);
@@ -107,7 +139,9 @@ export class BlockStorageAttachment extends pulumi.dynamic.Resource {
   constructor(name: string, args: pulumi.Inputs & {
     storageId: pulumi.Input<string>;
     instanceId: pulumi.Input<string>;
+    guestAddress: pulumi.Input<string>;
+    shutdownToken: pulumi.Input<string>;
   }) {
-    super(new AttachmentProvider(), name, args);
+    super(new AttachmentProvider(), name, args, { additionalSecretOutputs: ["shutdownToken"] });
   }
 }
