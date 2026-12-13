@@ -28,8 +28,12 @@ type service struct {
 	dm       func(string, *discordgo.MessageEmbed) error
 }
 
-func (s *service) admins(msg *discordgo.MessageEmbed) {
+func (s *service) notifyAdmins(r request, msg *discordgo.MessageEmbed) {
 	for _, id := range s.cfg.Admins {
+		// The command reply already goes to the sender's DM.
+		if r.Guild == "" && id == r.User {
+			continue
+		}
 		if err := s.dm(id, msg); err != nil {
 			log.Printf("Could not DM admin %s: %v", id, err)
 		}
@@ -50,7 +54,7 @@ func (s *service) execute(ctx context.Context, r request, progress func(*discord
 	if err != nil {
 		log.Printf("Read compute stack: %v", err)
 		s.live.unknown(editPanel)
-		return card(red, "⚠  Server status unavailable", "Check the compute stack and bot credentials before retrying.", s.stack.URL())
+		return card(red, "⚠  Server status unavailable", "Check the server stack.", s.stack.URL())
 	}
 	if r.Command == "status" {
 		return s.status(r, out)
@@ -96,7 +100,7 @@ func (s *service) execute(ctx context.Context, r request, progress func(*discord
 	}
 	defer s.activity.Store(nil)
 	report("Starting the Pulumi update…")
-	s.live.publish(editPanel, title, "Pulumi is updating the compute stack.", blue, "")
+	s.live.publish(editPanel, title, "Pulumi is updating the server stack.", blue, "")
 	link, err := s.stack.Change(ctx, op, r.Game, r.ID, func(stage string) {
 		report(action + " · **" + stage + "**")
 	})
@@ -105,7 +109,7 @@ func (s *service) execute(ctx context.Context, r request, progress func(*discord
 		s.live.unknown(editPanel)
 		log.Printf("Pulumi %s failed (%s): %v", op, link, err)
 		msg := card(red, "⚠  Pulumi update failed", "Requested by "+actor+". Check the run for partial changes before retrying.", link)
-		s.admins(msg)
+		s.notifyAdmins(r, msg)
 		return msg
 	}
 	var msg *discordgo.MessageEmbed
@@ -130,6 +134,6 @@ func (s *service) execute(ctx context.Context, r request, progress func(*discord
 		}
 		msg = card(green, "🚀  "+games[r.Game]+" deployed", body, link)
 	}
-	s.admins(msg)
+	s.notifyAdmins(r, msg)
 	return msg
 }

@@ -78,7 +78,7 @@ func (s *service) handle(ctx context.Context, bot *discordgo.Session, i *discord
 		}
 	}
 
-	first := card(blue, "🔎  Checking server", "Reading the compute stack…", "")
+	first := card(blue, "🔎  Checking server", "Reading the server stack…", "")
 	// Keep the live panel as the only public status card.
 	var flags discordgo.MessageFlags
 	if guild && (r.Command == "status" || r.Command == "launch") {

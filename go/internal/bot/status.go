@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"strings"
 	"time"
 
 	"on-demand-gaming/bot/internal/pulumi"
@@ -28,7 +29,7 @@ func (s *service) status(r request, out pulumi.Outputs) *discordgo.MessageEmbed 
 			body += " by <@" + rec.Launcher + ">"
 		}
 	}
-	return card(green, "🟢  "+game, body, "")
+	return card(green, "🟢  "+game+" · Online", body, "")
 }
 
 // The bot presence is shared, but each guild owns a separate message.
@@ -127,7 +128,7 @@ func (l *liveStatus) current(stack string, out pulumi.Outputs, mode panelUpdate)
 	if out.IP != "" {
 		body = "Server running at\n`" + out.IP + "`"
 	}
-	l.publish(mode, "🟢  "+game+" · Online", body, green, key)
+	l.publish(mode, "🟢  "+game, body, green, key)
 }
 
 func (l *liveStatus) unknown(mode panelUpdate) {
@@ -138,9 +139,11 @@ func (l *liveStatus) publish(mode panelUpdate, title, body string, color int, ke
 	if l == nil {
 		return
 	}
-	if title != l.presence {
-		if err := l.bot.UpdateCustomStatus(title); err == nil {
-			l.presence = title
+	// Braille blank has width but isn't whitespace, so it resists space collapsing.
+	presence := strings.Replace(title, "  ", "\u2800", 1)
+	if presence != l.presence {
+		if err := l.bot.UpdateCustomStatus(presence); err == nil {
+			l.presence = presence
 		} else {
 			log.Printf("Discord presence: %v", err)
 		}

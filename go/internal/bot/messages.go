@@ -21,7 +21,7 @@ var games = map[string]string{"barotrauma": "Barotrauma", "kenshi": "Kenshi"}
 
 func card(color int, title, body, link string) *discordgo.MessageEmbed {
 	if link != "" {
-		label := "Open Pulumi stack"
+		label := "Open server stack"
 		if strings.Contains(link, "/updates/") {
 			label = "View Pulumi run"
 		}
