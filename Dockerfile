@@ -55,6 +55,8 @@ COPY go/go.mod go/go.sum /opt/bot/
 RUN go -C /opt/bot mod download
 COPY go/main.go /opt/bot/
 COPY go/internal/ /opt/bot/internal/
+RUN --mount=type=cache,target=/root/.cache/go-build \
+    go -C /opt/bot build -trimpath -o /usr/local/bin/gaming-bot .
 
 #!---------------------------- SETUP WORK DIR ---------------------------------#
 COPY pulumi/compute/package*.json /on-demand-gaming/compute/

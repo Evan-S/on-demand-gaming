@@ -49,14 +49,14 @@ func (s *service) execute(ctx context.Context, r request, progress func(*discord
 	out, err := s.stack.Outputs(ctx)
 	if err != nil {
 		log.Printf("Read compute stack: %v", err)
-		s.live.unknown()
+		s.live.unknown(editPanel)
 		return card(red, "⚠  Server status unavailable", "Check the compute stack and bot credentials before retrying.", s.stack.URL())
 	}
 	if r.Command == "status" {
 		return s.status(r, out)
 	}
 	if r.Expected != "" && (!out.Running() || r.Expected != instanceKey(s.cfg.Stack, out)) {
-		s.live.current(s.cfg.Stack, out)
+		s.live.current(s.cfg.Stack, out, editPanel)
 		return card(amber, "Server changed", "This confirmation is out of date. Nothing was stopped.", "")
 	}
 	if r.Command == "connect" || (r.Command == "launch" && out.Running()) {
@@ -96,13 +96,13 @@ func (s *service) execute(ctx context.Context, r request, progress func(*discord
 	}
 	defer s.activity.Store(nil)
 	report("Starting the Pulumi update…")
-	s.live.publish(title, "Pulumi is updating the compute stack.", blue, "")
+	s.live.publish(editPanel, title, "Pulumi is updating the compute stack.", blue, "")
 	link, err := s.stack.Change(ctx, op, r.Game, r.ID, func(stage string) {
 		report(action + " · **" + stage + "**")
 	})
 	actor := "<@" + r.User + ">"
 	if err != nil {
-		s.live.unknown()
+		s.live.unknown(editPanel)
 		log.Printf("Pulumi %s failed (%s): %v", op, link, err)
 		msg := card(red, "⚠  Pulumi update failed", "Requested by "+actor+". Check the run for partial changes before retrying.", link)
 		s.admins(msg)
@@ -111,16 +111,16 @@ func (s *service) execute(ctx context.Context, r request, progress func(*discord
 	var msg *discordgo.MessageEmbed
 	if op == "destroy" {
 		s.clearSession()
-		s.live.current(s.cfg.Stack, pulumi.Outputs{})
+		s.live.current(s.cfg.Stack, pulumi.Outputs{}, editPanel)
 		msg = card(blue, "🌙  Game server stopped", "Shut down by "+actor+". The persistent game volume is retained.", link)
 	} else {
 		started := time.Now().UTC()
 		o, err := s.stack.Outputs(ctx)
 		if err != nil {
 			log.Printf("Read connection details: %v", err)
-			s.live.unknown()
+			s.live.unknown(editPanel)
 		} else {
-			s.live.current(s.cfg.Stack, o)
+			s.live.current(s.cfg.Stack, o, editPanel)
 		}
 		rec := state.Session{Stack: s.cfg.Stack, Instance: o.InstanceID, Game: r.Game, Launcher: r.User, Guild: r.Guild, Started: started}
 		body := "Launched by " + actor + "\n\n" + connection(o) + "\nThe game may take a few more minutes to finish starting."

@@ -79,9 +79,14 @@ func (s *service) handle(ctx context.Context, bot *discordgo.Session, i *discord
 	}
 
 	first := card(blue, "🔎  Checking server", "Reading the compute stack…", "")
+	// Keep the live panel as the only public status card.
+	var flags discordgo.MessageFlags
+	if guild && (r.Command == "status" || r.Command == "launch") {
+		flags = discordgo.MessageFlagsEphemeral
+	}
 	err := bot.InteractionRespond(i, &discordgo.InteractionResponse{
 		Type: responseType,
-		Data: &discordgo.InteractionResponseData{Embeds: []*discordgo.MessageEmbed{first}, Components: []discordgo.MessageComponent{}},
+		Data: &discordgo.InteractionResponseData{Flags: flags, Embeds: []*discordgo.MessageEmbed{first}, Components: []discordgo.MessageComponent{}},
 	})
 	if err != nil {
 		log.Printf("Discord acknowledgement failed for %s", r.ID)

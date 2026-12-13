@@ -2,18 +2,14 @@
 set -eu
 
 root=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-mounts=()
-command=()
-if [[ -f "$root/config/bot.json" || -f "$root/credentials/discord_bot_token" ]]; then
-    if [[ ! -s "$root/config/bot.json" || ! -s "$root/credentials/discord_bot_token" ]]; then
-        echo "Discord needs both config/bot.json and credentials/discord_bot_token" >&2
+for file in "$root/config/bot.json" "$root/credentials/discord_bot_token"; do
+    if [[ ! -f "$file" || ! -r "$file" || ! -s "$file" ]]; then
+        echo "Missing, unreadable or empty Discord file: $file" >&2
         exit 1
     fi
-    mounts+=(--mount "type=bind,src=$root/credentials/discord_bot_token,dst=/run/secrets/discord_bot_token,readonly")
-    mounts+=(--mount "type=bind,src=$root/config/bot.json,dst=/etc/on-demand-gaming/config/bot.json,readonly")
-    mounts+=(--mount "type=volume,src=gaming-deployer-state,dst=/var/lib/on-demand-gaming")
-    command=(go -C /opt/bot run .)
-fi
+done
+
+mounts=()
 shopt -s nullglob
 for project in base compute; do
     files=("$root/config/$project"/Pulumi.*.yaml)
@@ -31,7 +27,10 @@ for project in base compute; do
 done
 
 exec docker run -d --init --name gaming-deployer --restart unless-stopped \
-    --mount "type=bind,src=$root/credentials/pulumi_credentials.json,dst=/root/.pulumi/credentials.json,readonly" \
+    --mount "type=bind,src=$root/credentials/pulumi_credentials.json,dst=/root/.pulumi/credentials.json" \
     --mount "type=bind,src=$root/credentials/vultr_api_key,dst=/run/secrets/vultr_api_key,readonly" \
+    --mount "type=bind,src=$root/credentials/discord_bot_token,dst=/run/secrets/discord_bot_token,readonly" \
+    --mount "type=bind,src=$root/config/bot.json,dst=/etc/on-demand-gaming/config/bot.json,readonly" \
+    --mount "type=volume,src=gaming-deployer-state,dst=/var/lib/on-demand-gaming" \
     "${mounts[@]}" \
-    on-demand-gaming "${command[@]}"
+    on-demand-gaming /usr/local/bin/gaming-bot

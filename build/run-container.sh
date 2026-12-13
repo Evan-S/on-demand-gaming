@@ -10,7 +10,7 @@ fi
 docker run --rm --name gaming-deployer \
     "${mounts[@]}" \
     -v "$PWD/go:/opt/bot" \
-    --mount "type=bind,src=$PWD/credentials/pulumi_credentials.json,dst=/root/.pulumi/credentials.json,readonly" \
+    --mount "type=bind,src=$PWD/credentials/pulumi_credentials.json,dst=/root/.pulumi/credentials.json" \
     --mount "type=bind,src=$PWD/credentials/vultr_api_key,dst=/run/secrets/vultr_api_key,readonly" \
     -v "$PWD/pulumi:/on-demand-gaming" \
     -v /var/run/docker.sock:/var/run/docker.sock \

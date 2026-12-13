@@ -16,7 +16,7 @@ Build the image with `./build/build-image.sh`. Place these files at the followin
 | `credentials/discord_bot_token` | Raw Discord bot token (bot only) |
 | `config/bot.json` | [Bot configuration](config/bot.example.json) (bot only) |
 
-Run `./build/run-container.sh`, then use `./build/enter-container.sh` in another terminal to open a shell.
+Run `./build/run-container.sh`, then use `./build/enter-container.sh` in another terminal to open a shell. The local launcher leaves the bot stopped.
 
 ### Usage
 
@@ -31,7 +31,7 @@ Compute creates the firewall and one VX1 instance, then attaches the data volume
 
 Load the image and copy [run-server.sh](run-server.sh) to `/etc/on-demand-gaming/` on the server. Place the Pulumi and Vultr credentials in `/etc/on-demand-gaming/credentials/`.
 
-To start the Discord bot automatically, copy the [bot config](go/README.md#configuration) to `/etc/on-demand-gaming/config/bot.json` and the token to `/etc/on-demand-gaming/credentials/discord_bot_token`.
+Copy the required [bot config](go/README.md#configuration) to `/etc/on-demand-gaming/config/bot.json` and the token to `/etc/on-demand-gaming/credentials/discord_bot_token`.
 
 The image excludes stack configs. Copy the `Pulumi.<stack>.yaml` files from `pulumi/base/` and `pulumi/compute/` to `/etc/on-demand-gaming/config/base/` and `/etc/on-demand-gaming/config/compute/` respectively. The launcher requires at least one stack config per project.
 
@@ -52,7 +52,7 @@ Example:
     └── vultr_api_key
 ```
 
-Run `/etc/on-demand-gaming/run-server.sh` to launch it as a daemon.
+Run `/etc/on-demand-gaming/run-server.sh` to start the Discord bot in the background. Docker restarts it after an exit or reboot unless you stop it manually.
 
 For a shell with the Vultr key loaded, use `docker exec -it gaming-deployer /entrypoint.sh bash`.
 
