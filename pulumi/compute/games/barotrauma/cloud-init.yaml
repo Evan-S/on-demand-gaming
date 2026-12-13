@@ -57,8 +57,10 @@ write_files:
       if [[ ! -x /home/baro/steamcmd/steamcmd.sh ]]; then
         steamcmd=$(mktemp -d /home/baro/.steamcmd.XXXXXXXX)
         trap 'rm -rf "$steamcmd"' EXIT
-        curl -fsSL https://steamcdn-a.akamaihd.net/client/installer/steamcmd_linux.tar.gz |
-          tar -xz -C "$steamcmd"
+        curl -fsSL --retry 3 https://steamcdn-a.akamaihd.net/client/installer/steamcmd_linux.tar.gz -o "$steamcmd/steamcmd.tar.gz"
+        echo "cebf0046bfd08cf45da6bc094ae47aa39ebf4155e5ede41373b579b8f1071e7c  $steamcmd/steamcmd.tar.gz" | sha256sum -c -
+        tar -xzf "$steamcmd/steamcmd.tar.gz" -C "$steamcmd"
+        rm "$steamcmd/steamcmd.tar.gz"
         mv -T "$steamcmd" /home/baro/steamcmd
       fi
       mkdir -p /home/baro/server
