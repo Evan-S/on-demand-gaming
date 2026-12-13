@@ -1,3 +1,3 @@
 #!/bin/bash
 set -x
-docker exec -it on-demand bash
+docker exec -it gaming-deployer bash

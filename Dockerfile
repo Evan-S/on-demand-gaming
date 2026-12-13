@@ -14,8 +14,8 @@ RUN add-apt-repository    "deb [arch=amd64] https://download.docker.com/linux/ub
 #!---------------------------- BEGIN NODEJS INSTALLATION ---------------------------------#
 RUN mkdir -p /opt/nodejs
 WORKDIR /opt/nodejs
-RUN wget https://nodejs.org/dist/v24.16.0/node-v24.16.0-linux-x64.tar.gz
-RUN echo "2faf6a387e9b62b888e21c54f01249fb27537ffecf1842f29f4c919d0a59a0ff  node-v24.16.0-linux-x64.tar.gz" >> NODE_SHA_SUM
+RUN wget https://nodejs.org/dist/v26.15.0/node-v26.15.0-linux-x64.tar.gz
+RUN echo "a531f5c08156828506cb0db029ef0ed4c4411482a2961763bcb1408ff2dbc0c0  node-v26.15.0-linux-x64.tar.gz" >> NODE_SHA_SUM
 RUN sha256sum -c NODE_SHA_SUM
 
 RUN tar --strip-components 1 -xvzf node-v* -C /opt/nodejs
@@ -43,12 +43,17 @@ ENV PATH="/root/.pulumi/bin:${PATH}"
 
 #!---------------------------- END PULUMUI INSTALLATION ---------------------------------#
 
+#!---------------------------- SETUP WORK DIR ---------------------------------#
+COPY ./pulumi /on-demand-gaming
+WORKDIR /on-demand-gaming
+#!---------------------------- END SETUP WORK DIR ---------------------------------#
+
 RUN mkdir -p /root/config
 
 # Setup all needed credentials
 COPY credentials/pulumi_credentials.json /root/.pulumi/credentials.json
 COPY credentials/vultr_api_key /root/vultr_api_key
 
-COPY entrypoint.sh /entrypoint.sh
+COPY build/entrypoint.sh /entrypoint.sh
 ENTRYPOINT ["/entrypoint.sh"]
 CMD tail -f /dev/null 
