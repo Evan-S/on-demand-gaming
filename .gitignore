@@ -3,4 +3,7 @@ bin/
 .idea
 credentials/pulumi_credentials.json
 credentials/vultr_api_key
+credentials/discord_bot_token
+/go/bot
 Pulumi.*.yaml
+/config/bot.json

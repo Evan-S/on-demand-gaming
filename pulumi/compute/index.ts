@@ -83,6 +83,8 @@ new BlockStorageAttachment("game-data", { storageId, instanceId: instance.id });
 // ---------------------------------------------------------------------------
 // Outputs
 // ---------------------------------------------------------------------------
+export const gameName = game.name;
+export const instanceId = instance.id;
 export const ip = instance.mainIp;
 export const ipv6 = instance.v6MainIp;
 export const connect = game.connectPort ? pulumi.interpolate`${instance.mainIp}:${game.connectPort}` : null;

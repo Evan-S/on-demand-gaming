@@ -43,7 +43,22 @@ ENV PATH="/root/.pulumi/bin:${PATH}"
 
 #!---------------------------- END PULUMUI INSTALLATION ---------------------------------#
 
+# Go toolchain for the Discord bot
+ARG GO_VERSION=1.27.5
+RUN curl -fsSL "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz" -o /tmp/go.tar.gz && \
+    echo "174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91  /tmp/go.tar.gz" | sha256sum -c - && \
+    tar -C /usr/local -xzf /tmp/go.tar.gz && \
+    rm /tmp/go.tar.gz
+ENV PATH="/usr/local/go/bin:${PATH}"
+
+COPY go/go.mod go/go.sum /opt/bot/
+RUN go -C /opt/bot mod download
+COPY go/main.go /opt/bot/
+COPY go/internal/ /opt/bot/internal/
+
 #!---------------------------- SETUP WORK DIR ---------------------------------#
+COPY pulumi/compute/package*.json /on-demand-gaming/compute/
+RUN npm ci --prefix /on-demand-gaming/compute --no-audit --no-fund
 COPY ./pulumi /on-demand-gaming
 WORKDIR /on-demand-gaming
 #!---------------------------- END SETUP WORK DIR ---------------------------------#

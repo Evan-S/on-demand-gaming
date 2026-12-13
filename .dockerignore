@@ -2,3 +2,6 @@
 .idea
 credentials/
 **/Pulumi.*.yaml
+config/
+pulumi/compute/node_modules/
+pulumi/compute/bin/

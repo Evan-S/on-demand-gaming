@@ -1,0 +1,11 @@
+{
+  "stack": "YOUR_ORG/gaming-vultr/asylum-sea",
+  "guild_channels": {
+    "111111111111111111": "444444444444444444",
+    "555555555555555555": "666666666666666666"
+  },
+  "restrict_guild_users": false,
+  "allowed_user_ids": ["222222222222222222"],
+  "admin_user_ids": ["333333333333333333"],
+  "reminder_hours": 4
+}

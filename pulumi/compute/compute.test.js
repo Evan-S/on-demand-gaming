@@ -38,6 +38,8 @@ async function launch(game, settings) {
     else process.env.GAME = previous;
     await pulumi.runtime.disconnect();
   }
+  assert.equal(outputs.gameName, game);
+  assert.equal(outputs.instanceId, "asylum");
   const instances = resources.filter(r => r.type.endsWith(":Instance"));
   assert.equal(instances.length, 1);
   const instance = instances[0].inputs;
