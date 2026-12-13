@@ -30,7 +30,7 @@ type confirmation struct {
 // shutdownClick handles a button click. Confirmations are private replies, so only the user who
 // asked can click them. It returns ok for a confirmation clicked before it expired, and replies
 // to every other click itself.
-func shutdownClick(bot *discordgo.Session, i *discordgo.Interaction) (c confirmation, ok bool) {
+func (s *service) shutdownClick(bot *discordgo.Session, i *discordgo.Interaction) (c confirmation, ok bool) {
 	action, value, _ := strings.Cut(i.MessageComponentData().CustomID, ":")
 	switch action {
 	case "shutdown":
@@ -39,7 +39,7 @@ func shutdownClick(bot *discordgo.Session, i *discordgo.Interaction) (c confirma
 		}
 		expires := time.Now().Add(time.Minute).Unix()
 		msg := card(amber, "Shut down the game server?", "Everyone will be disconnected. Saved data stays on the persistent volume.\n\nThis confirmation expires in 60 seconds.", "")
-		privateReply(bot, i, msg, buttons(
+		s.privateReply(bot, i, msg, buttons(
 			discordgo.Button{Style: discordgo.DangerButton, Label: "Confirm shutdown", CustomID: fmt.Sprintf("confirm:%s:%d", value, expires)},
 			discordgo.Button{Style: discordgo.SecondaryButton, Label: "Cancel", CustomID: "cancel"},
 		)...)
@@ -56,12 +56,12 @@ func shutdownClick(bot *discordgo.Session, i *discordgo.Interaction) (c confirma
 		if unexpired(deadline) {
 			return confirmation{expected: key}, true
 		}
-		privateReply(bot, i, card(amber, "Confirmation unavailable", "Start again from the server status card.", ""))
+		s.privateReply(bot, i, card(amber, "Confirmation unavailable", "Start again from the server status card.", ""))
 	case "force":
 		if unexpired(value) {
 			return confirmation{force: true}, true
 		}
-		privateReply(bot, i, card(amber, "Confirmation expired", "Run `/destroy` again to retry.", ""))
+		s.privateReply(bot, i, card(amber, "Confirmation expired", "Run `/destroy` again to retry.", ""))
 	}
 	return c, false
 }

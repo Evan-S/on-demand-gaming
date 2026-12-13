@@ -54,12 +54,30 @@ func buttons(items ...discordgo.MessageComponent) []discordgo.MessageComponent {
 	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: items}}
 }
 
-func privateReply(bot *discordgo.Session, i *discordgo.Interaction, msg *discordgo.MessageEmbed, rows ...discordgo.MessageComponent) {
-	err := bot.InteractionRespond(i, &discordgo.InteractionResponse{
+func (s *service) privateReply(bot *discordgo.Session, i *discordgo.Interaction, msg *discordgo.MessageEmbed, rows ...discordgo.MessageComponent) {
+	err := s.respond(bot, i, &discordgo.InteractionResponse{
 		Type: discordgo.InteractionResponseChannelMessageWithSource,
 		Data: &discordgo.InteractionResponseData{Flags: discordgo.MessageFlagsEphemeral, Embeds: []*discordgo.MessageEmbed{msg}, Components: rows},
 	})
 	if err != nil {
 		log.Printf("Could not reply to interaction %s", i.ID)
 	}
+}
+
+// Discord's last public message ID doesn't reflect private replies. Request
+// one repost on the next panel update, even if a stack change holds s.mu.
+func (s *service) respond(bot *discordgo.Session, i *discordgo.Interaction, response *discordgo.InteractionResponse) error {
+	if err := bot.InteractionRespond(i, response); err != nil {
+		return err
+	}
+	if response.Type == discordgo.InteractionResponseChannelMessageWithSource &&
+		response.Data.Flags&discordgo.MessageFlagsEphemeral != 0 && s.live != nil {
+		for _, p := range s.live.panels {
+			if p.guild == i.GuildID && p.channel == i.ChannelID {
+				p.bumpRequested.Store(true)
+				break
+			}
+		}
+	}
+	return nil
 }

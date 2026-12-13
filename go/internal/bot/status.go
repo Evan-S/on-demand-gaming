@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"on-demand-gaming/bot/internal/pulumi"
@@ -45,6 +46,7 @@ type statusPanel struct {
 	store          *state.Store
 	messageID      string
 	verified       bool
+	bumpRequested  atomic.Bool
 }
 
 func newLiveStatus(bot *discordgo.Session, cfg Config, store *state.Store) *liveStatus {
@@ -70,7 +72,7 @@ func messageMissing(err error) bool {
 // Discord edits preserve message order. Only replace a card if it has moved
 // up the channel, and never post a second card after an ambiguous deletion.
 func (p *statusPanel) prepare(bot *discordgo.Session, mode panelUpdate) error {
-	if mode == editPanel && p.verified {
+	if mode == editPanel && p.verified && !p.bumpRequested.Load() {
 		return nil
 	}
 	channel, err := bot.Channel(p.channel)
@@ -87,8 +89,10 @@ func (p *statusPanel) prepare(bot *discordgo.Session, mode panelUpdate) error {
 		}
 		p.verified = true
 	}
-	if mode == bumpPanel && p.messageID != "" && channel.LastMessageID != p.messageID {
+	requested := p.bumpRequested.Swap(false)
+	if p.messageID != "" && (requested || channel.LastMessageID != p.messageID) {
 		if err := bot.ChannelMessageDelete(p.channel, p.messageID); err != nil && !messageMissing(err) {
+			p.bumpRequested.Store(true)
 			return fmt.Errorf("remove previous card: %w", err)
 		}
 		p.messageID = ""

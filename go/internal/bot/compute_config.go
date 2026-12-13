@@ -43,7 +43,7 @@ func (s *service) handleConfig(ctx context.Context, bot *discordgo.Session, i *d
 		return
 	}
 	if !allowed {
-		privateReply(bot, i, card(red, "Access restricted", "Only bot admins can manage settings in a personal DM with the bot.", ""))
+		s.privateReply(bot, i, card(red, "Access restricted", "Only bot admins can manage settings in a personal DM with the bot.", ""))
 		return
 	}
 	if err := bot.InteractionRespond(i, &discordgo.InteractionResponse{Type: discordgo.InteractionResponseDeferredChannelMessageWithSource}); err != nil {

@@ -76,17 +76,17 @@ func (s *service) handle(ctx context.Context, bot *discordgo.Session, i *discord
 		}
 	}
 	if (!guild && !dm) || !s.allows(i.GuildID, user.ID) {
-		privateReply(bot, i, card(red, "🔒  Access restricted", "Use an authorized server or ask an admin for DM access.", ""))
+		s.privateReply(bot, i, card(red, "🔒  Access restricted", "Use an authorized server or ask an admin for DM access.", ""))
 		return
 	}
 	if channel := s.cfg.GuildChannels[i.GuildID]; guild && i.ChannelID != channel {
-		privateReply(bot, i, card(blue, "🎮  Game server channel", "Use <#"+channel+"> for game server commands and controls.", ""))
+		s.privateReply(bot, i, card(blue, "🎮  Game server channel", "Use <#"+channel+"> for game server commands and controls.", ""))
 		return
 	}
 	responseType := discordgo.InteractionResponseChannelMessageWithSource
 	if i.Type == discordgo.InteractionMessageComponent {
 		// Buttons come from the status card in a guild, or from a /destroy reply in a guild or DM.
-		confirmed, ok := shutdownClick(bot, i)
+		confirmed, ok := s.shutdownClick(bot, i)
 		if !ok {
 			return
 		}
@@ -96,7 +96,7 @@ func (s *service) handle(ctx context.Context, bot *discordgo.Session, i *discord
 	} else {
 		data := i.ApplicationCommandData()
 		if data.Name == "whitelist" {
-			privateReply(bot, i, s.whitelist(user.ID, data))
+			s.privateReply(bot, i, s.whitelist(user.ID, data))
 			return
 		}
 		r.Command = data.Name
@@ -112,7 +112,7 @@ func (s *service) handle(ctx context.Context, bot *discordgo.Session, i *discord
 	if guild && i.Type == discordgo.InteractionApplicationCommand && private {
 		flags = discordgo.MessageFlagsEphemeral
 	}
-	err := bot.InteractionRespond(i, &discordgo.InteractionResponse{
+	err := s.respond(bot, i, &discordgo.InteractionResponse{
 		Type: responseType,
 		Data: &discordgo.InteractionResponseData{Flags: flags, Embeds: []*discordgo.MessageEmbed{first}, Components: []discordgo.MessageComponent{}},
 	})
