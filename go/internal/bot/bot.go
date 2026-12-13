@@ -53,10 +53,9 @@ func Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	for _, cmd := range commands() {
-		if _, err = bot.ApplicationCommandCreate(me.ID, "", cmd); err != nil {
-			return err
-		}
+	// Overwrite rather than create so commands removed from the code are unregistered.
+	if _, err = bot.ApplicationCommandBulkOverwrite(me.ID, "", commands()); err != nil {
+		return err
 	}
 	if err = bot.Open(); err != nil {
 		return err
