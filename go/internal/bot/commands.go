@@ -25,7 +25,9 @@ func commands() []*discordgo.ApplicationCommand {
 		}}},
 		{Name: "get-config", Description: "Show compute settings (bot admins only)", Options: []*discordgo.ApplicationCommandOption{scope}},
 		{Name: "set-config", Description: "Change a compute setting (bot admins only)", Options: []*discordgo.ApplicationCommandOption{scope, {
-			Type: discordgo.ApplicationCommandOptionString, Name: "setting", Description: "key=value, or just the key to unset an override", Required: true, Autocomplete: true,
+			Type: discordgo.ApplicationCommandOptionString, Name: "setting", Description: "Setting to change", Required: true, Autocomplete: true,
+		}, {
+			Type: discordgo.ApplicationCommandOptionString, Name: "value", Description: "New value. Leave out to unset the override",
 		}}},
 		{Name: "whitelist", Description: "Grant global bot access to a user (bot admins only)", Options: []*discordgo.ApplicationCommandOption{{
 			Type: discordgo.ApplicationCommandOptionUser, Name: "user", Description: "User to allow in DMs and restricted servers", Required: true,
