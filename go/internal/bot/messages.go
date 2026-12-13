@@ -44,14 +44,10 @@ func progressMessage(op, stage string) string {
 }
 
 func connection(o pulumi.Outputs) string {
-	body := "The connection address is pending. Try `/connect` again shortly."
-	if o.Connect != "" {
-		body = "**Server running at**\n```\n" + o.Connect + "\n```"
+	if o.Connect == "" {
+		return "The connection address is pending. Try `/connect` again shortly."
 	}
-	if o.Running() {
-		body += "\n\nPlease remember to shut down the server when not in use."
-	}
-	return body
+	return "**Server running at**\n```\n" + o.Connect + "\n```"
 }
 
 func buttons(items ...discordgo.MessageComponent) []discordgo.MessageComponent {

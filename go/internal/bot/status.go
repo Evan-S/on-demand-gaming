@@ -124,7 +124,8 @@ func (l *liveStatus) current(stack string, out pulumi.Outputs, mode panelUpdate)
 	if out.InstanceID != "" {
 		key = instanceKey(stack, out)
 	}
-	l.publish(mode, "🟢  "+game, connection(out), green, key)
+	// Only the public card carries the reminder. The code block already leaves enough space.
+	l.publish(mode, "🟢  "+game, connection(out)+"\nPlease remember to shut down the server when not in use.", green, key)
 }
 
 func (l *liveStatus) unknown(mode panelUpdate) {
