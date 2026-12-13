@@ -50,10 +50,6 @@ WORKDIR /on-demand-gaming
 
 RUN mkdir -p /root/config
 
-# Setup all needed credentials
-COPY credentials/pulumi_credentials.json /root/.pulumi/credentials.json
-COPY credentials/vultr_api_key /root/vultr_api_key
-
 COPY build/entrypoint.sh /entrypoint.sh
 ENTRYPOINT ["/entrypoint.sh"]
-CMD tail -f /dev/null 
+CMD ["tail", "-f", "/dev/null"]
