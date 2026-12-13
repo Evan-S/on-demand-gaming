@@ -139,8 +139,7 @@ func (l *liveStatus) publish(mode panelUpdate, title, body string, color int, ke
 	if l == nil {
 		return
 	}
-	// Braille blank has width but isn't whitespace, so it resists space collapsing.
-	presence := strings.Replace(title, "  ", "\u2800", 1)
+	presence := strings.Replace(title, "  ", " ", 1)
 	if presence != l.presence {
 		if err := l.bot.UpdateCustomStatus(presence); err == nil {
 			l.presence = presence
