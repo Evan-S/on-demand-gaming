@@ -77,7 +77,7 @@ type engineEvent struct {
 	DiagnosticEvent *struct{ Severity, Message string }
 
 	ResourcePreEvent *struct {
-		Metadata struct{ Type string }
+		Metadata struct{ Type, URN string }
 	}
 }
 
@@ -98,13 +98,15 @@ func (event engineEvent) resourceStage() string {
 	if event.ResourcePreEvent == nil {
 		return ""
 	}
-	kind := strings.ToLower(event.ResourcePreEvent.Metadata.Type)
+	meta := event.ResourcePreEvent.Metadata
+	kind := strings.ToLower(meta.Type)
 	switch {
 	case strings.Contains(kind, "firewall"):
 		return "Network firewall"
 	case strings.Contains(kind, "instance"):
 		return "Game server instance"
-	case strings.Contains(kind, "dynamic:resource"):
+	// Other dynamic resources, such as the shutdown token, have no stage of their own.
+	case strings.Contains(kind, "dynamic:resource") && strings.HasSuffix(meta.URN, "::game-data"):
 		return StorageStage
 	}
 	return ""
