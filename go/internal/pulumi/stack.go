@@ -66,7 +66,8 @@ func (p Stack) runURL(ctx context.Context, message string) string {
 	return p.URL()
 }
 
-// Never forward raw engine events, resource inputs, or diagnostics to Discord.
+const StorageStage = "Persistent game storage"
+
 func resourceStage(line []byte) string {
 	var event struct {
 		ResourcePreEvent *struct {
@@ -83,7 +84,7 @@ func resourceStage(line []byte) string {
 	case strings.Contains(kind, "instance"):
 		return "Game server instance"
 	case strings.Contains(kind, "dynamic:resource"):
-		return "Persistent game storage"
+		return StorageStage
 	}
 	return ""
 }

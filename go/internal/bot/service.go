@@ -77,18 +77,18 @@ func (s *service) execute(ctx context.Context, r request, progress func(*discord
 		}
 		return card(green, title, body, "")
 	}
-	var op, title, action string
+	var op, title string
 	switch r.Command {
 	case "launch":
 		if games[r.Game] == "" {
 			return card(red, "Unknown game", "Choose Barotrauma or Kenshi.", "")
 		}
-		op, title, action = "up", "🚀  Launching "+games[r.Game], "Creating"
+		op, title = "up", "🚀  Launching "+games[r.Game]
 	case "destroy", "shutdown", "down", "stop":
 		if !out.Running() {
 			return card(blue, "🌙  Already offline", "No active game server was found.", "")
 		}
-		op, title, action = "destroy", "🛑  Shutting down", "Removing"
+		op, title = "destroy", "🛑  Shutting down"
 		r.Game = ""
 	default:
 		return card(red, "Unknown command", "Use `/launch`, `/connect` or `/destroy`.", "")
@@ -102,7 +102,7 @@ func (s *service) execute(ctx context.Context, r request, progress func(*discord
 	report("Starting the Pulumi update…")
 	s.live.publish(editPanel, title, "Pulumi is updating the server stack.", blue, "")
 	link, err := s.stack.Change(ctx, op, r.Game, r.ID, func(stage string) {
-		report(action + " · **" + stage + "**")
+		report(progressMessage(op, stage))
 	})
 	actor := "<@" + r.User + ">"
 	if err != nil {

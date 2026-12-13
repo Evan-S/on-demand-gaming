@@ -32,6 +32,17 @@ func card(color int, title, body, link string) *discordgo.MessageEmbed {
 		Timestamp: time.Now().UTC().Format(time.RFC3339)}
 }
 
+func progressMessage(op, stage string) string {
+	action := "Creating"
+	if op == "destroy" {
+		action = "Removing"
+		if stage == pulumi.StorageStage {
+			action = "Unmounting"
+		}
+	}
+	return action + " · **" + stage + "**"
+}
+
 func connection(o pulumi.Outputs) string {
 	body := "The connection address is pending. Try `/connect` again shortly."
 	if o.Connect != "" {
