@@ -1,0 +1,6 @@
+name: gaming-vultr-base
+description: Persistent storage and access resources for the Vultr game server
+runtime:
+  name: nodejs
+  options:
+    typescript: true

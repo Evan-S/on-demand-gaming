@@ -1,5 +1,5 @@
-name: barotrauma-vultr
-description: Barotrauma dedicated server on a Vultr VX1 instance
+name: gaming-vultr
+description: A deployable gaming server on a Vultr VX1 instance
 runtime:
   name: nodejs
   options:

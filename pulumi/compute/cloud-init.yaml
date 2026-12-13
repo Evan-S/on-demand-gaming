@@ -7,6 +7,7 @@ packages:
   - curl
   - ca-certificates
   - tar
+  - e2fsprogs
 
 users:
   - default
@@ -27,6 +28,104 @@ write_files:
       BARO_PORT={{GAME_PORT}}
       BARO_QUERYPORT={{QUERY_PORT}}
 
+  - path: /usr/local/sbin/game-data-mount
+    owner: root:root
+    permissions: "0755"
+    content: |
+      #!/bin/bash
+      set -euo pipefail
+      device=/dev/disk/by-id/virtio-{{STORAGE_MOUNT_ID}}
+      storage=/srv/game-data
+
+      # Vultr attaches the volume after the instance starts.
+      for ((attempt = 0; attempt < 60; attempt++)); do
+        [[ -b "$device" ]] && break
+        sleep 2
+      done
+      if [[ ! -b "$device" ]]; then
+        echo "Persistent block device $device is unavailable." >&2
+        exit 1
+      fi
+
+      mkdir -p "$storage"
+      if ! mountpoint -q "$storage"; then
+        if fs_type=$(blkid -p -s TYPE -o value "$device"); then
+          if [[ "$fs_type" != ext4 ]]; then
+            echo "Expected ext4 on $device, found ${fs_type:-an existing disk signature}." >&2
+            exit 1
+          fi
+        else
+          probe_status=$?
+          signatures=$(wipefs --noheadings "$device")
+          if [[ "$probe_status" != 2 || -n "$signatures" ]]; then
+            echo "Could not confirm that $device is blank." >&2
+            exit 1
+          fi
+          mkfs.ext4 -m 0 "$device"
+        fi
+        mount -t ext4 -o nodev,nosuid "$device" "$storage"
+      fi
+      mounted_device=$(findmnt -nro MAJ:MIN --mountpoint "$storage")
+      expected_device=$(lsblk -dnro MAJ:MIN "$device")
+      if [[ "$mounted_device" != "$expected_device" ]]; then
+        echo "$storage is mounted from an unexpected device." >&2
+        exit 1
+      fi
+      # Use the full device size after a base stack volume increase.
+      resize2fs "$device"
+      chown root:root "$storage"
+      chmod 0755 "$storage"
+
+  - path: /usr/local/bin/barotrauma-mount
+    owner: root:root
+    permissions: "0755"
+    content: |
+      #!/bin/bash
+      set -euo pipefail
+      storage=/srv/game-data
+      games="$storage/games"
+      home=/home/baro
+      profile={{SAVE_PROFILE}}
+      profile_path="/games/barotrauma/$profile"
+
+      /usr/local/sbin/game-data-mount
+      if [[ -e "$games" || -L "$games" ]]; then
+        if [[ -L "$games" || ! -d "$games" || $(stat -c %u "$games") != 0 ]]; then
+          echo "Expected a root-owned directory at $games." >&2
+          exit 1
+        fi
+      fi
+      install -d -m 0755 "$games/barotrauma"
+
+      # The previous bootstrap mounted the entire volume as /home/baro.
+      # Move that home into the default profile, even if another profile is selected.
+      if [[ ! -d "$games/.layout-v1" ]]; then
+        install -d -m 0700 -o baro -g baro "$games/barotrauma/default"
+        shopt -s dotglob nullglob
+        for entry in "$storage"/*; do
+          case "${entry##*/}" in
+            games|lost+found) continue ;;
+          esac
+          destination="$games/barotrauma/default/${entry##*/}"
+          if [[ -e "$destination" || -L "$destination" ]]; then
+            echo "Cannot migrate $entry because $destination already exists." >&2
+            exit 1
+          fi
+          mv -T -- "$entry" "$destination"
+        done
+        mkdir "$games/.layout-v1"
+      fi
+
+      install -d -m 0700 -o baro -g baro "$storage$profile_path"
+      if ! mountpoint -q "$home"; then
+        mount --bind "$storage$profile_path" "$home"
+      fi
+      if [[ $(findmnt -nro FSROOT --mountpoint "$home") != "$profile_path" ||
+            $(findmnt -nro MAJ:MIN --mountpoint "$home") != $(findmnt -nro MAJ:MIN --mountpoint "$storage") ]]; then
+        echo "$home is mounted from an unexpected save profile." >&2
+        exit 1
+      fi
+
   - path: /usr/local/bin/barotrauma-update
     owner: root:root
     permissions: "0755"
@@ -34,6 +133,14 @@ write_files:
       #!/bin/bash
       # Installs/updates the dedicated server (Steam app 1026340, anonymous login).
       set -euo pipefail
+      if [[ ! -x /home/baro/steamcmd/steamcmd.sh ]]; then
+        steamcmd=$(mktemp -d /home/baro/.steamcmd.XXXXXXXX)
+        trap 'rm -rf "$steamcmd"' EXIT
+        curl -fsSL https://steamcdn-a.akamaihd.net/client/installer/steamcmd_linux.tar.gz |
+          tar -xz -C "$steamcmd"
+        mv -T "$steamcmd" /home/baro/steamcmd
+      fi
+      mkdir -p /home/baro/server
       /home/baro/steamcmd/steamcmd.sh \
         +force_install_dir /home/baro/server \
         +login anonymous \
@@ -62,13 +169,15 @@ write_files:
       [Unit]
       Description=Barotrauma Dedicated Server
       Wants=network-online.target
-      After=network-online.target
+      After=network-online.target srv-game\x2ddata.mount home-baro.mount
+      StartLimitIntervalSec=0
 
       [Service]
       Type=simple
       User=baro
       Group=baro
       EnvironmentFile=/etc/barotrauma/server.env
+      ExecStartPre=+/usr/local/bin/barotrauma-mount
       # Pull the latest server build on every start (no-op if current).
       ExecStartPre=/usr/local/bin/barotrauma-update
       ExecStart=/usr/local/bin/barotrauma-start
@@ -84,10 +193,5 @@ runcmd:
   - chgrp baro /etc/barotrauma/server.env
   # Vultr's Ubuntu image ships with ufw on (SSH only).
   - ufw allow {{GAME_PORT}}:{{QUERY_PORT}}/udp
-  - mkdir -p /home/baro/steamcmd /home/baro/server
-  - curl -fsSL https://steamcdn-a.akamaihd.net/client/installer/steamcmd_linux.tar.gz | tar -xz -C /home/baro/steamcmd
-  - chown -R baro:baro /home/baro
-  - sudo -u baro /home/baro/steamcmd/steamcmd.sh +quit || true
-  - sudo -u baro /usr/local/bin/barotrauma-update validate
   - systemctl daemon-reload
-  - systemctl enable --now barotrauma.service
+  - systemctl enable --now --no-block barotrauma.service

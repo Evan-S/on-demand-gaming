@@ -2,33 +2,38 @@ import * as fs from "fs";
 import * as path from "path";
 import * as pulumi from "@pulumi/pulumi";
 import * as vultr from "@ediri/vultr";
+import { BlockStorageAttachment } from "./block-storage-attachment";
 
 // ---------------------------------------------------------------------------
 // Config
 // ---------------------------------------------------------------------------
 const cfg = new pulumi.Config();
+const stackName = pulumi.getStack();
 
-const region = cfg.get("region") ?? "ewr"; // VX1 is only in some regions
-const plan = cfg.get("plan") ?? "vx1-g-4c-16g-240s"; // -<N>s = local NVMe boot
+const base = new pulumi.StackReference(cfg.require("baseStack"));
+const region = base.requireOutput("region") as pulumi.Output<string>;
+const storageId = base.requireOutput("storageId") as pulumi.Output<string>;
+const storageMountId = base.requireOutput("storageMountId") as pulumi.Output<string>;
+const sshKeyId = base.requireOutput("sshKeyId") as pulumi.Output<string>;
+const firewallGroupId = base.requireOutput("firewallGroupId") as pulumi.Output<string>;
+const gamePort = base.requireOutput("gamePort") as pulumi.Output<number>;
+const queryPort = base.requireOutput("queryPort") as pulumi.Output<number>;
+const plan = cfg.get("plan") ?? "vx1-g-2c-8g-120s"; // -<N>s = local NVMe boot
 const osName = cfg.get("osName") ?? "Ubuntu 24.04 LTS x64"; // cloud-init assumes 24.04
-const label = cfg.get("label") ?? "barotrauma";
-const sshPublicKey = cfg.require("sshPublicKey");
-const adminCidrs = cfg.getObject<string[]>("adminCidrs") ?? ["0.0.0.0/0"];
 
 const serverName = cfg.get("serverName") ?? "The Asylum";
 const serverPassword = cfg.getSecret("serverPassword") ?? pulumi.secret("asdf");
 const maxPlayers = cfg.getNumber("maxPlayers") ?? 8;
-const publicServer = cfg.getBoolean("publicServer") ?? false;
-const gamePort = cfg.getNumber("gamePort") ?? 27015;
-const queryPort = cfg.getNumber("queryPort") ?? 27016;
+const publicServer = cfg.getBoolean("publicServer") ?? true;
 const enableBackups = cfg.getBoolean("enableBackups") ?? false;
+const saveProfile = cfg.get("saveProfile") ?? "default";
 
 // ---------------------------------------------------------------------------
 // Checks
 // ---------------------------------------------------------------------------
 if (!/^vx1-[a-z]-\d+c-\d+g-\d+s$/.test(plan)) {
   throw new Error(
-    `plan "${plan}": use a VX1 plan with local storage (e.g. vx1-g-4c-16g-240s). ` +
+    `plan "${plan}": use a VX1 plan with local storage (e.g. vx1-g-2c-8g-120s). ` +
       `Block-storage-only VX1 plans need a bootable volume and can't take a startup script.`,
   );
 }
@@ -38,11 +43,9 @@ const unsafe = /["\\\n$`]/;
 if (unsafe.test(serverName)) {
   throw new Error("serverName can't contain quotes, backslashes, $, backticks or newlines.");
 }
-serverPassword.apply((p) => {
-  if (unsafe.test(p)) {
-    throw new Error("serverPassword can't contain quotes, backslashes, $, backticks or newlines.");
-  }
-});
+if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(saveProfile)) {
+  throw new Error("saveProfile must be 1–63 lowercase letters, digits, or hyphens and start with a letter or digit.");
+}
 
 // ---------------------------------------------------------------------------
 // Lookups
@@ -50,53 +53,11 @@ serverPassword.apply((p) => {
 const os = vultr.getOsOutput({ filters: [{ name: "name", values: [osName] }] });
 
 const planInfo = vultr.getPlanOutput({ filters: [{ name: "id", values: [plan] }] });
-planInfo.locations.apply((locs) => {
-  if (!locs.includes(region)) {
-    throw new Error(`Plan ${plan} isn't offered in ${region}. Offered in: ${locs.join(", ")}`);
+const instanceRegion = pulumi.all([region, planInfo.locations]).apply(([location, locations]) => {
+  if (!locations.includes(location)) {
+    throw new Error(`Plan ${plan} isn't offered in ${location}. Offered in: ${locations.join(", ")}`);
   }
-});
-
-// ---------------------------------------------------------------------------
-// SSH key + firewall
-// ---------------------------------------------------------------------------
-const sshKey = new vultr.SSHKey("admin", {
-  name: `${label}-admin`,
-  sshKey: sshPublicKey.trim(),
-});
-
-const fw = new vultr.FirewallGroup("baro", { description: `${label} firewall` });
-
-adminCidrs.forEach((cidr, i) => {
-  const [subnet, size] = cidr.split("/");
-  new vultr.FirewallRule(`ssh-${i}`, {
-    firewallGroupId: fw.id,
-    protocol: "tcp",
-    ipType: "v4",
-    subnet,
-    subnetSize: Number(size ?? 32),
-    port: "22",
-    notes: "ssh",
-  });
-});
-
-new vultr.FirewallRule("game-v4", {
-  firewallGroupId: fw.id,
-  protocol: "udp",
-  ipType: "v4",
-  subnet: "0.0.0.0",
-  subnetSize: 0,
-  port: `${gamePort}:${queryPort}`,
-  notes: "barotrauma",
-});
-
-new vultr.FirewallRule("game-v6", {
-  firewallGroupId: fw.id,
-  protocol: "udp",
-  ipType: "v6",
-  subnet: "::",
-  subnetSize: 0,
-  port: `${gamePort}:${queryPort}`,
-  notes: "barotrauma",
+  return location;
 });
 
 // ---------------------------------------------------------------------------
@@ -104,26 +65,38 @@ new vultr.FirewallRule("game-v6", {
 // ---------------------------------------------------------------------------
 const template = fs.readFileSync(path.join(__dirname, "cloud-init.yaml"), "utf8");
 
-const userData = serverPassword.apply((pw) =>
-  template
-    .split("{{SERVER_NAME}}").join(serverName)
-    .split("{{SERVER_PASSWORD}}").join(pw)
-    .split("{{MAX_PLAYERS}}").join(String(maxPlayers))
-    .split("{{PUBLIC_SERVER}}").join(String(publicServer))
-    .split("{{GAME_PORT}}").join(String(gamePort))
-    .split("{{QUERY_PORT}}").join(String(queryPort)),
-);
+const userData = pulumi.all([serverPassword, storageMountId, gamePort, queryPort])
+  .apply(([password, mountId, gamePort, queryPort]) => {
+    if (unsafe.test(password)) {
+      throw new Error("serverPassword can't contain quotes, backslashes, $, backticks or newlines.");
+    }
+    if (!/^[a-zA-Z0-9_-]+$/.test(mountId)) {
+      throw new Error("The base stack did not export a valid storage mount ID.");
+    }
+
+    const values: Record<string, string> = {
+      SERVER_NAME: serverName,
+      SERVER_PASSWORD: password,
+      MAX_PLAYERS: String(maxPlayers),
+      PUBLIC_SERVER: String(publicServer),
+      GAME_PORT: String(gamePort),
+      QUERY_PORT: String(queryPort),
+      STORAGE_MOUNT_ID: mountId,
+      SAVE_PROFILE: saveProfile,
+    };
+    return template.replace(/\{\{([A-Z_]+)\}\}/g, (_, key: string) => values[key]);
+  });
 
 const instance = new vultr.Instance(
-  "baro",
+  "asylum",
   {
-    region,
+    region: instanceRegion,
     plan,
     osId: os.id.apply(Number),
-    label,
-    hostname: label,
-    sshKeyIds: [sshKey.id],
-    firewallGroupId: fw.id,
+    label: stackName,
+    hostname: stackName,
+    sshKeyIds: [sshKeyId],
+    firewallGroupId,
     enableIpv6: true,
     activationEmail: false,
     backups: enableBackups ? "enabled" : "disabled",
@@ -132,11 +105,14 @@ const instance = new vultr.Instance(
     userData,
   },
   {
-    // cloud-init only runs on first boot. Change settings later in
-    // /etc/barotrauma/server.env on the box instead of rebuilding it.
-    ignoreChanges: ["userData"],
+    // Bootstrap settings are applied on first boot.
+    replaceOnChanges: ["userData"],
+    // The persistent volume can only be attached to one instance at a time.
+    deleteBeforeReplace: true,
   },
 );
+
+new BlockStorageAttachment("game-data", { storageId, instanceId: instance.id });
 
 // ---------------------------------------------------------------------------
 // Outputs

@@ -3,3 +3,4 @@ bin/
 .idea
 credentials/pulumi_credentials.json
 credentials/vultr_api_key
+Pulumi.*.yaml
